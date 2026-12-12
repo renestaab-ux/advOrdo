@@ -69,6 +69,7 @@ from .ki import vergleich as ki_vergleich
 from .ki import wissen as ki_wissen
 from .ki.analyse import Analyse
 from .ki.auftraege import Auftraege
+from .mailanbindung import anbindung as mail_anbindung
 from .rechner import basiszins
 from .rechtsprechung import online, recherche, verzeichnis
 from .schriftstuecke import kostennote
@@ -101,6 +102,9 @@ class Kern:
         # Externe Programme gelten für das Gerät, nicht je Arbeitsumgebung.
         self.programme_datei = Path(db_pfad).parent / "programme.json"
         self.schluessel_datei = Path(db_pfad).parent / "ki-schluessel.json"
+        # E-Mail-Anbindung (MCP): gilt für das Gerät; in Tests mit einem Ersatzserver austauschbar.
+        self.mail_datei = Path(db_pfad).parent / mail_anbindung.DATEINAME
+        self.mail_fabrik = mail_anbindung.verbinden
         self.ki_fabrik = ki_anbieter.erzeuge_aktiv
         self.auftraege = Auftraege()
         self.basiszins_datei = Path(db_pfad).parent / "basiszins.json"

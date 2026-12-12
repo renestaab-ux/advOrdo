@@ -1,0 +1,667 @@
+"""E-Mail-Anbindung über MCP: Einstellungen, Zuordnung der Werkzeuge, Suchen und Übernehmen in die Akte.
+
+Nicht an ein E-Mail-Programm gebunden: Jedes Programm mit MCP-Server (eM Client, Mailbird, Thunderbird mit
+Zusatzmodul …) nennt seine Werkzeuge anders. ``pruefen`` fragt sie ab und ordnet sie den vier Aufgaben von
+advOrdo zu (Suchen, Nachricht lesen, Anhänge auflisten, Anhang holen); die Zuordnung ist in den Einstellungen
+änderbar. Werkzeuge, die senden, löschen, verschieben oder sonst etwas am Postfach ändern, sind gesperrt und
+werden nie aufgerufen, auch nicht, wenn man sie von Hand zuordnet.
+
+Die Einstellungen gelten für das Gerät (neben ``ki.json``); das Geheimnis liegt im Schlüsselbund, ohne nutzbaren
+Schlüsselbund in einer nur für den Benutzer lesbaren Datei, und geht nie an die Oberfläche zurück.
+"""
+
+from __future__ import annotations
+
+import base64
+import binascii
+import json
+import os
+import re
+import shlex
+import shutil
+import tempfile
+from collections.abc import Callable
+from dataclasses import asdict, dataclass, field
+from datetime import datetime
+from email.utils import parsedate_to_datetime
+from pathlib import Path
+from typing import Any
+
+from .. import schluesselbund
+from ..dokumente import lesen
+from . import mcp
+
+DATEINAME = "mail-mcp.json"
+GEHEIMNIS_DATEI = "mail-mcp-geheimnis.json"
+GEHEIMNIS_NAME = "mail-mcp"
+PLATZHALTER = "{geheimnis}"
+HERKUNFT = "E-Mail"
+HERKUNFT_ANHANG = "E-Mail/Anhänge"
+
+ROLLEN = {
+    "suchen": "Nachrichten suchen",
+    "lesen": "Nachricht lesen",
+    "anhaenge": "Anhänge auflisten",
+    "anhang": "Anhang holen",
+}
+
+# Wortteile in Werkzeugnamen, die etwas am Postfach ändern oder etwas verschicken: nie aufrufen.
+_GESPERRT = ("send", "delete", "trash", "remove", "move", "archive", "forward", "reply", "spam", "block",
+             "unsubscribe", "empty", "update", "set", "mark", "snooze", "copy", "create", "discard", "rename",
+             "filter", "apply", "respond", "draft", "save", "write", "flag", "tag", "notify", "notification",
+             "select", "display", "open", "compose", "senden", "loeschen", "verschieben")
+
+
+@dataclass
+class MailEinstellungen:
+    aktiv: bool = False
+    art: str = mcp.STDIO  # "stdio" (Programm starten) oder "http" (lokale Adresse)
+    befehl: str = ""
+    argumente: list[str] = field(default_factory=list)
+    adresse: str = ""
+    zuordnung: dict[str, str | None] = field(default_factory=dict)
+    server: str = ""  # Name, den der Server beim letzten Prüfen genannt hat
+    werkzeuge: list[dict] = field(default_factory=list)  # letzte Werkzeugliste (Name, Beschreibung, gesperrt)
+
+
+# --- Einstellungen und Geheimnis -------------------------------------------------------------------
+
+
+def lade(pfad: Path) -> MailEinstellungen:
+    try:
+        roh = json.loads(Path(pfad).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return MailEinstellungen()
+    if not isinstance(roh, dict):
+        return MailEinstellungen()
+    e = MailEinstellungen()
+    e.aktiv = bool(roh.get("aktiv"))
+    e.art = roh.get("art") if roh.get("art") in (mcp.STDIO, mcp.HTTP) else mcp.STDIO
+    e.befehl = str(roh.get("befehl") or "")
+    e.argumente = [str(a) for a in roh.get("argumente") or [] if isinstance(a, str | int | float)]
+    e.adresse = str(roh.get("adresse") or "")
+    z = roh.get("zuordnung") if isinstance(roh.get("zuordnung"), dict) else {}
+    e.zuordnung = {r: (z.get(r) if isinstance(z.get(r), str) else None) for r in ROLLEN}
+    e.server = str(roh.get("server") or "")
+    e.werkzeuge = [w for w in roh.get("werkzeuge") or [] if isinstance(w, dict) and w.get("name")]
+    return e
+
+
+def _speichern(pfad: Path, e: MailEinstellungen) -> None:
+    pfad = Path(pfad)
+    pfad.parent.mkdir(parents=True, exist_ok=True)
+    pfad.write_text(json.dumps(asdict(e), ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def _geheimnis_datei(pfad: Path) -> Path:
+    return Path(pfad).with_name(GEHEIMNIS_DATEI)
+
+
+def lade_geheimnis(pfad: Path) -> str | None:
+    if wert := schluesselbund.lies(Path(pfad).parent, GEHEIMNIS_NAME):
+        return wert
+    try:
+        roh = json.loads(_geheimnis_datei(pfad).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    wert = roh.get("geheimnis") if isinstance(roh, dict) else None
+    return wert.strip() if isinstance(wert, str) and wert.strip() else None
+
+
+def speichere_geheimnis(pfad: Path, wert: str | None) -> None:
+    wert = wert.strip() if wert and wert.strip() else None
+    im_bund = schluesselbund.schreibe(Path(pfad).parent, GEHEIMNIS_NAME, wert)
+    datei = _geheimnis_datei(pfad)
+    if wert and not im_bund:
+        neu = datei.with_suffix(".tmp")
+        with open(os.open(neu, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w", encoding="utf-8") as f:
+            json.dump({"geheimnis": wert}, f)
+        os.replace(neu, datei)
+    else:
+        datei.unlink(missing_ok=True)
+
+
+def status(pfad: Path) -> dict:
+    """Einstellungen für die Oberfläche: ohne Geheimnis, nur ob eines hinterlegt ist."""
+    e = lade(pfad)
+    return asdict(e) | {
+        "geheimnis_gesetzt": lade_geheimnis(pfad) is not None,
+        "geheimnis_ort": schluesselbund.ort(),
+        "rollen": [{"id": r, "titel": t} for r, t in ROLLEN.items()],
+        "platzhalter": PLATZHALTER,
+    }
+
+
+def argumente_zerlegen(text: str) -> list[str]:
+    """Argumente aus einer Zeile wie in der Befehlszeile (Anführungszeichen erlaubt, Windows-Pfade bleiben)."""
+    try:
+        teile = shlex.split(text, posix=False)
+    except ValueError as fehler:
+        raise ValueError(f"Die Argumente lassen sich nicht lesen: {fehler}") from fehler
+    return [a[1:-1] if len(a) > 1 and a[0] == a[-1] == '"' else a for a in teile]
+
+
+def setzen(pfad: Path, aktiv: bool | None = None, art: str | None = None, befehl: str | None = None,
+           argumente: list[str] | str | None = None, adresse: str | None = None,
+           zuordnung: dict[str, str | None] | None = None, geheimnis: str | None = None,
+           geheimnis_loeschen: bool = False) -> dict:
+    e = lade(pfad)
+    if geheimnis_loeschen:
+        speichere_geheimnis(pfad, None)
+    elif geheimnis and geheimnis.strip():
+        speichere_geheimnis(pfad, geheimnis)
+    if art is not None:
+        if art not in (mcp.STDIO, mcp.HTTP):
+            raise ValueError("Unbekannte Verbindungsart.")
+        e.art = art
+    if befehl is not None:
+        e.befehl = befehl.strip().strip('"')
+    if argumente is not None:
+        liste = argumente_zerlegen(argumente) if isinstance(argumente, str) else [str(a) for a in argumente]
+        # Wer das Geheimnis versehentlich in die Argumente kopiert, bekommt dort den Platzhalter.
+        wert = lade_geheimnis(pfad)
+        e.argumente = [PLATZHALTER if wert and a == wert else a for a in liste]
+    if adresse is not None:
+        adresse = adresse.strip()
+        if adresse:
+            mcp.nur_lokal(adresse)
+        e.adresse = adresse
+    if zuordnung is not None:
+        for rolle, name in zuordnung.items():
+            if rolle in ROLLEN:
+                if name and gesperrt(name):
+                    raise ValueError(f"„{name}“ kann etwas am Postfach ändern und ist deshalb gesperrt.")
+                e.zuordnung[rolle] = name or None
+    if aktiv is not None:
+        e.aktiv = bool(aktiv)
+    _speichern(pfad, e)
+    return status(pfad)
+
+
+# --- Werkzeuge zuordnen ----------------------------------------------------------------------------
+
+
+def _normal(name: str) -> str:
+    """``search_conversations``, ``searchMessages`` → ``search conversations``/``search messages``."""
+    return re.sub(r"[_\-.\s]+", " ", re.sub(r"(?<=[a-z])(?=[A-Z])", " ", name)).lower().strip()
+
+
+def gesperrt(name: str, werkzeug: dict | None = None) -> bool:
+    woerter = _normal(name).split()
+    if any(w.startswith(g) for w in woerter for g in _GESPERRT):
+        return True
+    hinweise = (werkzeug or {}).get("annotations") or {}
+    return bool(isinstance(hinweise, dict) and hinweise.get("destructiveHint") is True)
+
+
+_MAIL = ("message", "messages", "mail", "mails", "email", "emails", "conversation", "conversations", "thread",
+         "threads", "inbox")
+
+
+def _passt(rolle: str, woerter: list[str]) -> int:
+    """Wie gut ein Werkzeugname zu einer Rolle passt (0 = gar nicht)."""
+    w = set(woerter)
+    mail = bool(w & set(_MAIL))
+    anhang = any(x.startswith("attachment") for x in w)
+    fremd = bool(w & {"contact", "contacts", "calendar", "calendars", "event", "events", "task", "tasks",
+                      "folder", "folders", "account", "accounts", "filter", "filters"})
+    if rolle == "suchen":
+        if "search" in w and not anhang and not fremd:
+            return 3 if mail else 1
+        return 0
+    if rolle == "lesen":
+        if (w & {"get", "read", "fetch", "show"}) and mail and not anhang and not fremd:
+            return 3 if w & {"message", "email", "mail"} else 2
+        return 0
+    if rolle == "anhaenge":
+        return 3 if anhang and "list" in w else 0
+    if rolle == "anhang":
+        if anhang and (w & {"get", "download", "content", "fetch", "read"}) and not (w & {"list", "search"}):
+            return 3
+        return 0
+    return 0
+
+
+def zuordnen(werkzeuge: list[dict], bisher: dict[str, str | None] | None = None) -> dict[str, str | None]:
+    """Zuordnung je Rolle: die bisherige, solange es das Werkzeug noch gibt, sonst die beste nach dem Namen."""
+    namen = {w["name"]: w for w in werkzeuge}
+    aus: dict[str, str | None] = {}
+    for rolle in ROLLEN:
+        alt = (bisher or {}).get(rolle)
+        if alt and alt in namen and not gesperrt(alt, namen[alt]):
+            aus[rolle] = alt
+            continue
+        # Liefert die Suche Unterhaltungen, passt zum Lesen das Werkzeug für Unterhaltungen besser (und umgekehrt).
+        such_woerter = {x.rstrip("s") for x in _normal(aus.get("suchen") or "").split() if x in _MAIL}
+
+        def wert(n: str, rolle: str = rolle, such_woerter: set[str] = such_woerter) -> int:
+            w = _normal(n).split()
+            p = _passt(rolle, w)
+            return p + (2 if p and rolle == "lesen" and such_woerter & {x.rstrip("s") for x in w} else 0)
+
+        beste = sorted(((wert(n), n) for n, w in namen.items() if not gesperrt(n, w)),
+                       key=lambda t: (-t[0], len(t[1])))
+        aus[rolle] = beste[0][1] if beste and beste[0][0] > 0 else None
+    return aus
+
+
+# --- Verbindung ------------------------------------------------------------------------------------
+
+
+def _anzeige(befehl: str, argumente: list[str]) -> str:
+    teile = [befehl, *("***" if PLATZHALTER in a else a for a in argumente)]
+    return " ".join(f'"{t}"' if " " in t else t for t in teile)
+
+
+def verbinden(pfad: Path, e: MailEinstellungen | None = None) -> mcp.Sitzung:
+    e = e or lade(pfad)
+    geheimnis = lade_geheimnis(pfad)
+    if e.art == mcp.HTTP:
+        if not e.adresse:
+            raise ValueError("Bitte zuerst die Adresse des MCP-Servers eintragen.")
+        return mcp.Sitzung(mcp.HttpVerbindung(e.adresse, geheimnis))
+    if not e.befehl:
+        raise ValueError("Bitte zuerst das Programm des MCP-Servers eintragen.")
+    if any(PLATZHALTER in a for a in e.argumente) and not geheimnis:
+        raise ValueError("In den Argumenten steht {geheimnis}, aber es ist kein Geheimnis hinterlegt.")
+    argumente = [a.replace(PLATZHALTER, geheimnis or "") for a in e.argumente]
+    return mcp.Sitzung(mcp.StdioVerbindung(e.befehl, argumente, _anzeige(e.befehl, e.argumente)))
+
+
+def pruefen(pfad: Path, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> dict:
+    """Verbindet, fragt die Werkzeuge ab, ordnet sie zu und speichert beides."""
+    e = lade(pfad)
+    with fabrik(pfad, e) as s:
+        werkzeuge = s.werkzeuge()
+        server = " ".join(str(x) for x in (s.server.get("name"), s.server.get("version")) if x)
+    e.werkzeuge = [{"name": w["name"], "beschreibung": str(w.get("description") or "")[:300],
+                    "gesperrt": gesperrt(w["name"], w), "schema": w.get("inputSchema") or {}} for w in werkzeuge]
+    e.zuordnung = zuordnen(werkzeuge, e.zuordnung)
+    e.server = server
+    _speichern(pfad, e)
+    return status(pfad) | {"verbunden": True}
+
+
+# --- Antworten lesen -------------------------------------------------------------------------------
+
+
+def _inhalt(ergebnis: dict) -> Any:
+    """Die Daten einer Werkzeug-Antwort: ``structuredContent``, sonst JSON aus dem Text, sonst der Text."""
+    if isinstance(ergebnis.get("structuredContent"), dict | list):
+        return ergebnis["structuredContent"]
+    texte = [t.get("text", "") for t in ergebnis.get("content") or []
+             if isinstance(t, dict) and t.get("type") == "text"]
+    daten = []
+    for t in texte:
+        try:
+            daten.append(json.loads(t))
+        except ValueError:
+            daten.append(t)
+    if len(daten) == 1:
+        return daten[0]
+    return daten
+
+
+def _erste(d: dict, schluessel: tuple[str, ...]) -> Any:
+    klein = {k.lower(): v for k, v in d.items()}
+    for s in schluessel:
+        if (v := klein.get(s.lower())) not in (None, "", []):
+            return v
+    return None
+
+
+_ID = ("id", "messageId", "message_id", "conversationId", "conversation_id", "uid", "messageUid", "headerMessageId",
+       "threadId", "thread_id", "key")
+_BETREFF = ("subject", "betreff", "title", "topic")
+_VON = ("from", "sender", "von", "author", "fromAddress", "from_address")
+_AN = ("to", "recipients", "an", "toRecipients", "to_recipients")
+_DATUM = ("date", "receivedDate", "received", "receivedAt", "received_at", "dateReceived", "date_received",
+          "sentDate", "sent", "sentAt", "timestamp", "datum", "lastMessageDate", "time")
+_VORSCHAU = ("snippet", "preview", "bodyPreview", "summary", "excerpt")
+_TEXT = ("body", "text", "plainText", "plain_text", "bodyText", "body_text", "textBody", "text_body", "content",
+         "bodyPlain", "body_plain", "html", "bodyHtml", "body_html", "htmlBody")
+_ANHAENGE = ("attachments", "anhaenge", "files")
+_LISTEN = ("messages", "results", "conversations", "items", "emails", "mails", "threads", "data", "value", "hits")
+
+
+def _als_text(wert: Any) -> str:
+    if wert is None:
+        return ""
+    if isinstance(wert, str):
+        return wert
+    if isinstance(wert, dict):
+        name, adresse = _erste(wert, ("name", "displayName")), _erste(wert, ("email", "address", "emailAddress"))
+        if isinstance(adresse, dict):
+            return _als_text(adresse)
+        if name and adresse:
+            return f"{name} <{adresse}>"
+        return str(name or adresse or "")
+    if isinstance(wert, list):
+        return ", ".join(t for t in (_als_text(x) for x in wert) if t)
+    return str(wert)
+
+
+def _liste(daten: Any) -> list[dict]:
+    if isinstance(daten, list):
+        if all(isinstance(x, dict) for x in daten) and daten:
+            return daten
+        for x in daten:
+            if gefunden := _liste(x):
+                return gefunden
+        return []
+    if isinstance(daten, dict):
+        for s in _LISTEN:
+            for k, v in daten.items():
+                if k.lower() == s and isinstance(v, list) and all(isinstance(x, dict) for x in v):
+                    return v
+        for v in daten.values():
+            if isinstance(v, list) and v and all(isinstance(x, dict) for x in v):
+                return v
+    return []
+
+
+def _datum_iso(wert: Any) -> str | None:
+    if wert in (None, ""):
+        return None
+    if isinstance(wert, int | float):
+        sek = wert / 1000 if wert > 10**11 else wert
+        try:
+            return datetime.fromtimestamp(sek).astimezone().isoformat(timespec="minutes")
+        except (OverflowError, OSError, ValueError):
+            return None
+    text = str(wert).strip()
+    try:
+        return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone().isoformat(timespec="minutes")
+    except ValueError:
+        pass
+    try:
+        return parsedate_to_datetime(text).astimezone().isoformat(timespec="minutes")
+    except (TypeError, ValueError, IndexError):
+        pass
+    if m := re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", text):
+        try:
+            return datetime(int(m[3]), int(m[2]), int(m[1])).date().isoformat()
+        except ValueError:
+            return None
+    return None
+
+
+def kopf(roh: dict) -> dict:
+    """Betreff, Absender, Datum und Vorschau einer Nachricht in den Feldnamen von advOrdo."""
+    return {
+        "betreff": _als_text(_erste(roh, _BETREFF)) or "(ohne Betreff)",
+        "von": _als_text(_erste(roh, _VON)),
+        "an": _als_text(_erste(roh, _AN)),
+        "datum": _datum_iso(_erste(roh, _DATUM)),
+        "vorschau": _als_text(_erste(roh, _VORSCHAU))[:300],
+    }
+
+
+# --- Argumente aus dem Schema --------------------------------------------------------------------
+
+
+def _schema(e: MailEinstellungen, name: str) -> dict:
+    for w in e.werkzeuge:
+        if w["name"] == name:
+            s = w.get("schema") or {}
+            return s if isinstance(s, dict) else {}
+    return {}
+
+
+def _eigenschaften(schema: dict) -> dict:
+    p = schema.get("properties")
+    return p if isinstance(p, dict) else {}
+
+
+def _argumente_aus(schema: dict, quellen: list[dict], id_wert: Any = None) -> dict:
+    """Füllt die Felder eines Werkzeugs mit gleichnamigen Werten aus ``quellen`` (Suchtreffer, Nachricht, Anhang);
+    ein Kennungsfeld ohne Gegenstück bekommt ``id_wert``."""
+    props = _eigenschaften(schema)
+    aus: dict = {}
+    for name in props:
+        for q in quellen:
+            if name in q and q[name] not in (None, ""):
+                aus[name] = q[name]
+                break
+    if id_wert is not None and not any(n in aus for n in props if n.lower().endswith("id") or n.lower() == "uid"):
+        for name in props:
+            if name.lower() in {s.lower() for s in _ID} or name.lower().endswith("id"):
+                aus[name] = id_wert
+                break
+    if not props and id_wert is not None:
+        aus["id"] = id_wert
+    return aus
+
+
+def _rolle(e: MailEinstellungen, rolle: str) -> str:
+    name = e.zuordnung.get(rolle)
+    if not name:
+        raise ValueError(f"Für „{ROLLEN[rolle]}“ ist kein Werkzeug zugeordnet (Einstellungen → E-Mail).")
+    if gesperrt(name):
+        raise ValueError(f"„{name}“ ist gesperrt.")
+    return name
+
+
+def _bereit(pfad: Path) -> MailEinstellungen:
+    e = lade(pfad)
+    if not e.aktiv:
+        raise ValueError("Die E-Mail-Anbindung ist ausgeschaltet (Einstellungen → E-Mail).")
+    return e
+
+
+# --- Suchen ----------------------------------------------------------------------------------------
+
+_SUCHFELDER = ("query", "q", "search", "searchTerm", "search_term", "searchQuery", "search_query", "text",
+               "keywords", "keyword", "term", "filter")
+_GRENZE = ("limit", "maxResults", "max_results", "count", "top", "pageSize", "page_size", "max")
+
+
+def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> dict:
+    e = _bereit(pfad)
+    name = _rolle(e, "suchen")
+    schema = _schema(e, name)
+    props = _eigenschaften(schema)
+    feld = next((f for f in _SUCHFELDER if f in props), None)
+    if feld is None:
+        pflicht = [p for p in schema.get("required") or [] if (props.get(p) or {}).get("type") == "string"]
+        feld = pflicht[0] if pflicht else next((p for p, d in props.items() if (d or {}).get("type") == "string"),
+                                               "query")
+    argumente: dict = {feld: text.strip()}
+    if g := next((f for f in _GRENZE if f in props), None):
+        argumente[g] = int(limit)
+    with fabrik(pfad, e) as s:
+        ergebnis = s.aufrufen(name, argumente)
+    daten = _inhalt(ergebnis)
+    treffer = [{"roh": r} | kopf(r) for r in _liste(daten)[: max(1, int(limit)) * 2]]
+    hinweis = None
+    if not treffer and isinstance(daten, str) and daten.strip():
+        hinweis = daten.strip()[:500]
+    return {"treffer": treffer, "werkzeug": name, "hinweis": hinweis}
+
+
+# --- Übernehmen ------------------------------------------------------------------------------------
+
+
+def _html_zu_text(html: str) -> str:
+    text = re.sub(r"(?is)<(script|style).*?</\1>", "", html)
+    text = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>|</li>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    from html import unescape
+
+    return re.sub(r"\n{3,}", "\n\n", unescape(text)).strip()
+
+
+def _nachricht_lesen(s: mcp.Sitzung, e: MailEinstellungen, roh: dict) -> tuple[dict, str]:
+    """Liest die vollständige Nachricht; liefert die Felder (Treffer ergänzt um die Antwort) und den Text."""
+    name = e.zuordnung.get("lesen")
+    if not name or gesperrt(name):
+        return roh, _als_text(_erste(roh, _TEXT))
+    argumente = _argumente_aus(_schema(e, name), [roh], _erste(roh, _ID))
+    daten = _inhalt(s.aufrufen(name, argumente))
+    if isinstance(daten, list):
+        daten = next((x for x in daten if isinstance(x, dict)), {"text": "\n".join(str(x) for x in daten)})
+    if isinstance(daten, str):
+        return roh, daten
+    if not isinstance(daten, dict):
+        return roh, ""
+    # Manche Server liefern {"message": {...}} oder eine Unterhaltung mit mehreren Nachrichten.
+    innen = _erste(daten, ("message", "email", "mail"))
+    if isinstance(innen, dict):
+        daten = innen
+    elif (liste := _erste(daten, ("messages",))) and isinstance(liste, list) and isinstance(liste[-1], dict):
+        daten = {**liste[-1], "_alle": liste}
+    felder = roh | {k: v for k, v in daten.items() if v not in (None, "")}
+    text = _erste(daten, _TEXT)
+    if isinstance(text, dict):
+        text = _erste(text, ("text", "plain", "content", "html"))
+    text = _als_text(text)
+    if text and re.search(r"(?i)<(html|body|div|p|br)\b", text):
+        text = _html_zu_text(text)
+    return felder, text
+
+
+def _anhaenge(s: mcp.Sitzung, e: MailEinstellungen, felder: dict) -> list[dict]:
+    liste = _erste(felder, _ANHAENGE)
+    anhaenge = [a for a in liste if isinstance(a, dict)] if isinstance(liste, list) else []
+    name = e.zuordnung.get("anhaenge")
+    if not anhaenge and name and not gesperrt(name):
+        argumente = _argumente_aus(_schema(e, name), [felder], _erste(felder, _ID))
+        anhaenge = _liste(_inhalt(s.aufrufen(name, argumente)))
+    return anhaenge
+
+
+def _anhang_name(a: dict) -> str:
+    return str(_erste(a, ("name", "filename", "fileName", "file_name", "title")) or "Anhang")
+
+
+def _bytes_aus(ergebnis: dict) -> bytes | None:
+    """Inhalt eines Anhangs aus der Antwort: eingebettete Ressource (base64), Feld mit base64 oder Dateipfad."""
+    for c in ergebnis.get("content") or []:
+        if not isinstance(c, dict):
+            continue
+        r = c.get("resource") if isinstance(c.get("resource"), dict) else c
+        for k in ("blob", "data"):
+            if isinstance(r.get(k), str):
+                try:
+                    return base64.b64decode(r[k], validate=False)
+                except (binascii.Error, ValueError):
+                    pass
+    daten = _inhalt(ergebnis)
+    if isinstance(daten, dict):
+        b64 = _erste(daten, ("contentBase64", "content_base64", "base64", "data", "content", "blob", "bytes"))
+        if isinstance(b64, str):
+            try:
+                return base64.b64decode(b64, validate=True)
+            except (binascii.Error, ValueError):
+                pass
+        weg = _erste(daten, ("path", "filePath", "file_path", "savedTo", "saved_to", "localPath"))
+        if isinstance(weg, str) and Path(weg).is_file():
+            return Path(weg).read_bytes()
+    return None
+
+
+def _dateiname(text: str, endung: str = "") -> str:
+    name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", text).strip(" .")[:120] or "E-Mail"
+    return name + endung
+
+
+def nachricht_als_text(felder: dict, text: str, anhaenge: list[dict]) -> str:
+    k = kopf(felder)
+    zeilen = [f"# {k['betreff']}", ""]
+    if k["von"]:
+        zeilen.append(f"Von: {k['von']}  ")
+    if k["an"]:
+        zeilen.append(f"An: {k['an']}  ")
+    if k["datum"]:
+        d = datetime.fromisoformat(k["datum"])
+        zeilen.append(f"Datum: {d:%d.%m.%Y}" + (f", {d:%H:%M} Uhr" if "T" in k["datum"] else "") + "  ")
+    if anhaenge:
+        zeilen.append("Anhänge: " + ", ".join(_anhang_name(a) for a in anhaenge) + "  ")
+    zeilen += ["", text.strip() or "(Die Nachricht hat keinen lesbaren Text.)", ""]
+    return "\n".join(zeilen)
+
+
+def uebernehmen(pfad: Path, nachrichten: list[dict], importiere: Callable[..., dict], mit_anhaengen: bool = True,
+                melde: Callable[..., None] = lambda *a, **k: None, pruefe: Callable[[], None] = lambda: None,
+                fabrik: Callable[..., mcp.Sitzung] = verbinden) -> dict:
+    """Übernimmt Nachrichten (die ``roh``-Felder aus ``suchen``) als Dokumente in die Akte.
+
+    ``importiere(pfad, herkunft)`` liest eine Datei in die Akte ein (``akte.importiere``). Die Nachricht wird als
+    Markdown-Datei mit Kopf (Von, An, Datum) abgelegt, Anhänge in lesbaren Formaten (PDF, DOCX, TXT, MD) daneben.
+    """
+    e = _bereit(pfad)
+    ergebnisse: list[dict] = []
+    with tempfile.TemporaryDirectory(prefix="advordo-mail-") as tmp, fabrik(pfad, e) as s:
+        for i, roh in enumerate(nachrichten, 1):
+            pruefe()
+            k = kopf(roh)
+            melde(f"Übernehme {i} von {len(nachrichten)}: {k['betreff']} …", i - 1, len(nachrichten))
+            eintrag: dict = {"betreff": k["betreff"], "anhaenge": [], "uebersprungen": []}
+            try:
+                felder, text = _nachricht_lesen(s, e, roh)
+                anhaenge = _anhaenge(s, e, felder) if mit_anhaengen else []
+                k = kopf(felder)
+                datum = k["datum"] or ""
+                ordner = Path(tmp) / f"m{i}"
+                ordner.mkdir()
+                datei = ordner / _dateiname(f"E-Mail {datum[:10]} {k['betreff']}".strip(), ".md")
+                datei.write_text(nachricht_als_text(felder, text, anhaenge), encoding="utf-8")
+                if datum:
+                    _zeitstempel(datei, datum)
+                r = importiere(datei, HERKUNFT)
+                eintrag |= {"dokument_id": r["dokument_id"], "neu": r["neu"]}
+                for a in anhaenge:
+                    pruefe()
+                    eintrag_anhang = _anhang_holen(s, e, felder, a, ordner, datum, importiere)
+                    (eintrag["anhaenge"] if "dokument_id" in eintrag_anhang else eintrag["uebersprungen"]).append(
+                        eintrag_anhang)
+            except (mcp.McpFehler, ValueError, OSError, LookupError) as fehler:
+                eintrag["fehler"] = str(fehler)
+            ergebnisse.append(eintrag)
+    return {"ergebnisse": ergebnisse}
+
+
+def _zeitstempel(datei: Path, datum: str) -> None:
+    try:
+        t = datetime.fromisoformat(datum).timestamp()
+        os.utime(datei, (t, t))
+    except (ValueError, OSError):
+        pass
+
+
+def _anhang_holen(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, ordner: Path, datum: str,
+                  importiere: Callable[..., dict]) -> dict:
+    name = _anhang_name(a)
+    try:
+        lesen.format_von(Path(name))
+    except ValueError:
+        return {"name": name, "grund": "Format wird nicht eingelesen"}
+    inhalt = None
+    b64 = _erste(a, ("contentBase64", "content_base64", "base64", "data", "content"))
+    if isinstance(b64, str):
+        try:
+            inhalt = base64.b64decode(b64, validate=True)
+        except (binascii.Error, ValueError):
+            inhalt = None
+    werkzeug = e.zuordnung.get("anhang")
+    if inhalt is None and werkzeug and not gesperrt(werkzeug):
+        argumente = _argumente_aus(_schema(e, werkzeug), [a, felder],
+                                   _erste(a, ("attachmentId", "attachment_id", "id", "index", "partName")))
+        inhalt = _bytes_aus(s.aufrufen(werkzeug, argumente))
+    if inhalt is None:
+        weg = _erste(a, ("path", "filePath", "file_path"))
+        if isinstance(weg, str) and Path(weg).is_file():
+            ziel = ordner / _dateiname(name)
+            shutil.copyfile(weg, ziel)
+            inhalt = ziel.read_bytes()
+    if inhalt is None:
+        return {"name": name, "grund": "Inhalt nicht erhalten" if werkzeug else "Kein Werkzeug für Anhänge"}
+    ziel = ordner / _dateiname(name)
+    ziel.write_bytes(inhalt)
+    if datum:
+        _zeitstempel(ziel, datum)
+    try:
+        r = importiere(ziel, HERKUNFT_ANHANG)
+    except (ValueError, OSError, RuntimeError) as fehler:
+        return {"name": name, "grund": str(fehler)}
+    return {"name": name, "dokument_id": r["dokument_id"], "neu": r["neu"]}

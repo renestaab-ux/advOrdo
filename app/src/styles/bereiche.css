@@ -390,3 +390,14 @@ td.zahl, th.zahl { text-align: right; white-space: nowrap; }
 .skill-quellen-skills { list-style: none; padding: 0; margin: 4px 0 0; max-height: 360px; overflow: auto; }
 .skill-quellen-skills li { padding: 2px 0; }
 .skill-umbenennen { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+
+/* Einstellungen → E-Mail (MCP) und Akte → E-Mail holen */
+.mail-anbindung .karte { max-width: 900px; }
+.mail-anbindung .karte > label:not(.schalter) { display: grid; gap: 4px; margin: 12px 0; }
+.mail-anbindung .programm-pfad input { flex: 1; min-width: 0; }
+.mail-anbindung .programm-zeile { display: grid; grid-template-columns: 180px minmax(0, 1fr); align-items: center; gap: 10px; }
+.mail-holen { max-width: 960px; }
+.mail-holen .mail-suche { display: flex; gap: 8px; margin: 8px 0; }
+.mail-holen .mail-suche input { flex: 1; min-width: 0; }
+.mail-holen .mail-treffer { max-height: 50vh; overflow: auto; }
+.mail-holen td.vorschau { color: var(--text-leise); font-size: 12px; }

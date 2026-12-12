@@ -1,5 +1,5 @@
 """Die Methoden des Kerns, je Bereich registriert. ``Kern`` fügt sie in ``Kern.methoden`` zusammen."""
 
-from . import akten, anmerkungen, einstellungen, kanzlei, ki, rechtsquellen
+from . import akten, anmerkungen, einstellungen, kanzlei, ki, mail, rechtsquellen
 
-TEILE = (einstellungen, rechtsquellen, akten, anmerkungen, ki, kanzlei)
+TEILE = (einstellungen, rechtsquellen, akten, anmerkungen, ki, kanzlei, mail)
