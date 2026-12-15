@@ -256,4 +256,4 @@ def test_suchfehler_nennt_gesendetes_und_felder(kern, tmp_path):
     with pytest.raises(mcp.McpFehler) as fehler:
         anbindung.suchen(kern.mail_datei, "12/26", 25)
     assert "Gesendet: Werkzeug search_emails" in str(fehler.value)
-    assert "location (string, Pflicht: inbox/all)" in str(fehler.value)
+    assert "location (object)" in str(fehler.value) and "query (string, Pflicht)" in str(fehler.value)

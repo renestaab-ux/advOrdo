@@ -501,6 +501,22 @@ def _pflicht_ergaenzen(schema: dict, aus: dict) -> dict:
         elif isinstance(d.get("enum"), list) and d["enum"]:
             alle = [w for w in d["enum"] if str(w).lower() in ("all", "everywhere", "any", "alle")]
             aus[name] = (alle or d["enum"])[0]
+        elif d.get("type") == "object":
+            aus[name] = _pflicht_ergaenzen(d, {})  # z. B. eM Client ``location``: leer = alle Ordner
+        elif d.get("type") == "array":
+            aus[name] = []
+    return aus
+
+
+_ORT = ("location", "scope", "where")
+
+
+def _ort_ergaenzen(schema: dict, aus: dict) -> dict:
+    """Suchbereich als Objekt (eM Client: ``location``): leer heißt „alle Ordner außer Spam und Papierkorb“. Auch
+    wenn das Feld nicht Pflicht ist, schicken wir es mit, weil manche Server ohne es scheitern."""
+    for name, d in _eigenschaften(schema).items():
+        if name.lower() in _ORT and name not in aus and isinstance(d, dict) and d.get("type") == "object":
+            aus[name] = _pflicht_ergaenzen(d, {})
     return aus
 
 
@@ -548,13 +564,13 @@ def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sit
                    re.search(r"(?i)desc|newest|latest|neu", str(w))]
             if neu:
                 argumente[f] = neu[0]
-    argumente = _pflicht_ergaenzen(schema, argumente)
+    argumente = _ort_ergaenzen(schema, _pflicht_ergaenzen(schema, argumente))
     with fabrik(pfad, e) as s:
         try:
             ergebnis = s.aufrufen(name, argumente)
         except mcp.McpFehler as fehler:
             # Zweiter Versuch nur mit Suchtext und Pflichtfeldern: Sortierung oder Grenze sind oft der Grund.
-            knapp = _pflicht_ergaenzen(schema, {feld: text.strip()})
+            knapp = _ort_ergaenzen(schema, _pflicht_ergaenzen(schema, {feld: text.strip()}))
             if knapp == argumente:
                 raise mcp.McpFehler(_fehler_text(fehler, name, argumente, schema)) from fehler
             try:

@@ -16,8 +16,11 @@ protokoll = next((x for x in sys.argv[3:] if not x.startswith("--")), None)
 WERKZEUGE = [
     {"name": "search_emails", "description": "Search e-mails",
      "inputSchema": {"type": "object", "properties": {
-         "location": {"type": "string", "enum": ["inbox", "all"]}, "query": {"type": "string"},
-         "sort_by": {"type": "string", "enum": ["relevance", "date_asc", "date_desc"]}, "limit": {"type": "integer"}}, "required": ["location", "query"]}},
+         "location": {"type": "object", "properties": {
+             "folder_ids": {"type": "array"}, "account_ids": {"type": "array"},
+             "special_folders": {"type": "array"}, "include_subfolders": {"type": "boolean"}}},
+         "query": {"type": "string"},
+         "sort_by": {"type": "string", "enum": ["relevance", "date_asc", "date_desc"]}, "limit": {"type": "integer"}}, "required": ["query"]}},
     {"name": "get_email_data", "description": "Read e-mails",
      "inputSchema": {"type": "object", "properties": {
          "email_ids": {"type": "array", "items": {"type": "string"}}, "include_body": {"type": "boolean"},
@@ -75,7 +78,7 @@ for zeile in sys.stdin:
     elif m == "tools/call":
         a = p.get("arguments") or {}
         if p["name"] == "search_emails":
-            assert a["location"] == "all", a
+            assert a["location"] == {}, a
             if ("--ohne-sortierung" in sys.argv and "sort_by" in a) or "--suche-fehler" in sys.argv:
                 senden({"jsonrpc": "2.0", "id": n["id"], "result": {
                     "isError": True, "content": [{"type": "text", "text": "An error occurred invoking 'search_emails'."}]}})
