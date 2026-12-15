@@ -16,6 +16,8 @@ export interface MailStand {
   befehl: string;
   argumente: string[];
   adresse: string;
+  /** Umgebungsvariable, über die das Programm das Geheimnis bekommt (eM Client: EMC_MCP_SECRET); leer: keine. */
+  geheimnis_variable: string;
   zuordnung: Partial<Record<MailRolle, string | null>>;
   server: string;
   werkzeuge: MailWerkzeug[];

@@ -6,9 +6,11 @@ Aufruf: python mcp_mailserver.py --mcp-secret GEHEIM [protokolldatei]
 
 import base64
 import json
+import os
 import sys
 
-geheim = sys.argv[sys.argv.index("--mcp-secret") + 1] if "--mcp-secret" in sys.argv else None
+geheim = (sys.argv[sys.argv.index("--mcp-secret") + 1] if "--mcp-secret" in sys.argv
+          else os.environ.get("EMC_MCP_SECRET"))
 protokoll = next((x for x in sys.argv[3:] if not x.startswith("--")), None)
 
 WERKZEUGE = [

@@ -229,3 +229,16 @@ def test_anhang_ueber_datei_in_eigenem_arbeitsordner(kern, con, tmp_path):
     r = kern.hintergrund_starten("mail.uebernehmen", {"akte_id": a["id"], "nachrichten": [t["roh"]]}, warten=True)
     e = r["ergebnis"]["ergebnisse"][0]
     assert [x["name"] for x in e["anhaenge"]] == ["Verfuegung.txt"], e
+
+
+def test_geheimnis_als_umgebungsvariable(kern, tmp_path):
+    # So startet LM Studio den Server von eM Client: ohne Argumente, Geheimnis in EMC_MCP_SECRET.
+    aufruf(kern, "mail.einstellungen_setzen", aktiv=True, art="stdio", befehl=sys.executable,
+           argumente=[str(SERVER)], geheimnis="GEHEIM", geheimnis_variable="EMC_MCP_SECRET")
+    stand = aufruf(kern, "mail.pruefen")
+    assert stand["server"] == "Testmail 1.0" and stand["geheimnis_variable"] == "EMC_MCP_SECRET"
+    text = kern.netzprotokoll_datei.read_text(encoding="utf-8")
+    assert "EMC_MCP_SECRET=***" in text and "GEHEIM" not in text
+    fehler = kern.bearbeite(json.dumps({"id": 1, "method": "mail.einstellungen_setzen",
+                                        "params": {"geheimnis_variable": "EMC MCP"}}))
+    assert "Umgebungsvariable" in fehler["error"]["message"]

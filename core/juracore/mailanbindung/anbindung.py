@@ -63,6 +63,8 @@ class MailEinstellungen:
     befehl: str = ""
     argumente: list[str] = field(default_factory=list)
     adresse: str = ""
+    # Name der Umgebungsvariable, über die das Programm das Geheimnis erwartet (eM Client: EMC_MCP_SECRET).
+    geheimnis_variable: str = ""
     zuordnung: dict[str, str | None] = field(default_factory=dict)
     server: str = ""  # Name, den der Server beim letzten Prüfen genannt hat
     werkzeuge: list[dict] = field(default_factory=list)  # letzte Werkzeugliste (Name, Beschreibung, gesperrt)
@@ -84,6 +86,7 @@ def lade(pfad: Path) -> MailEinstellungen:
     e.befehl = str(roh.get("befehl") or "")
     e.argumente = [str(a) for a in roh.get("argumente") or [] if isinstance(a, str | int | float)]
     e.adresse = str(roh.get("adresse") or "")
+    e.geheimnis_variable = str(roh.get("geheimnis_variable") or "")
     z = roh.get("zuordnung") if isinstance(roh.get("zuordnung"), dict) else {}
     e.zuordnung = {r: (z.get(r) if isinstance(z.get(r), str) else None) for r in ROLLEN}
     e.server = str(roh.get("server") or "")
@@ -148,7 +151,7 @@ def argumente_zerlegen(text: str) -> list[str]:
 def setzen(pfad: Path, aktiv: bool | None = None, art: str | None = None, befehl: str | None = None,
            argumente: list[str] | str | None = None, adresse: str | None = None,
            zuordnung: dict[str, str | None] | None = None, geheimnis: str | None = None,
-           geheimnis_loeschen: bool = False) -> dict:
+           geheimnis_loeschen: bool = False, geheimnis_variable: str | None = None) -> dict:
     e = lade(pfad)
     if geheimnis_loeschen:
         speichere_geheimnis(pfad, None)
@@ -165,6 +168,11 @@ def setzen(pfad: Path, aktiv: bool | None = None, art: str | None = None, befehl
         # Wer das Geheimnis versehentlich in die Argumente kopiert, bekommt dort den Platzhalter.
         wert = lade_geheimnis(pfad)
         e.argumente = [PLATZHALTER if wert and a == wert else a for a in liste]
+    if geheimnis_variable is not None:
+        name = geheimnis_variable.strip()
+        if name and not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name):
+            raise ValueError("Der Name der Umgebungsvariable darf nur Buchstaben, Ziffern und _ enthalten.")
+        e.geheimnis_variable = name
     if adresse is not None:
         adresse = adresse.strip()
         if adresse:
@@ -268,8 +276,12 @@ def verbinden(pfad: Path, e: MailEinstellungen | None = None) -> mcp.Sitzung:
         raise ValueError("Bitte zuerst das Programm des MCP-Servers eintragen.")
     if any(PLATZHALTER in a for a in e.argumente) and not geheimnis:
         raise ValueError("In den Argumenten steht {geheimnis}, aber es ist kein Geheimnis hinterlegt.")
+    if e.geheimnis_variable and not geheimnis:
+        raise ValueError(f"Das Geheimnis für {e.geheimnis_variable} ist noch nicht hinterlegt.")
     argumente = [a.replace(PLATZHALTER, geheimnis or "") for a in e.argumente]
-    return mcp.Sitzung(mcp.StdioVerbindung(e.befehl, argumente, _anzeige(e.befehl, e.argumente)))
+    umgebung = {e.geheimnis_variable: geheimnis} if e.geheimnis_variable and geheimnis else None
+    anzeige = _anzeige(e.befehl, e.argumente) + (f" ({e.geheimnis_variable}=***)" if umgebung else "")
+    return mcp.Sitzung(mcp.StdioVerbindung(e.befehl, argumente, anzeige, umgebung=umgebung))
 
 
 def pruefen(pfad: Path, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> dict:

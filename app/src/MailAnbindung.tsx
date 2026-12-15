@@ -12,6 +12,7 @@ export default function MailAnbindung() {
   const [befehl, setBefehl] = useState("");
   const [argumente, setArgumente] = useState("");
   const [adresse, setAdresse] = useState("");
+  const [variable, setVariable] = useState("");
   const [geheimnis, setGeheimnis] = useState("");
   const [fehler, setFehler] = useState<string | null>(null);
   const [meldung, setMeldung] = useState<string | null>(null);
@@ -22,6 +23,7 @@ export default function MailAnbindung() {
     setBefehl(s.befehl);
     setArgumente(argumenteAlsText(s.argumente));
     setAdresse(s.adresse);
+    setVariable(s.geheimnis_variable);
   }
 
   useEffect(() => {
@@ -140,6 +142,19 @@ export default function MailAnbindung() {
                 hierher, ersetzt advOrdo es beim Speichern durch den Platzhalter.
               </small>
             </label>
+            <label>
+              Geheimnis als Umgebungsvariable (optional)
+              <input
+                value={variable}
+                placeholder="z. B. EMC_MCP_SECRET"
+                onChange={(e) => setVariable(e.target.value)}
+                onBlur={() => variable !== stand.geheimnis_variable && void setzen({ geheimnis_variable: variable })}
+              />
+              <small className="leise">
+                Manche Programme erwarten das Geheimnis nicht in den Argumenten, sondern in einer Umgebungsvariable.
+                eM Client nimmt beides: Argumente leer lassen und hier EMC_MCP_SECRET eintragen.
+              </small>
+            </label>
           </>
         ) : (
           <label>
@@ -158,7 +173,7 @@ export default function MailAnbindung() {
         )}
 
         <label>
-          {stand.art === "stdio" ? "Geheimnis (--mcp-secret)" : "Geheimnis (Token)"}
+          {stand.art === "stdio" ? "Geheimnis" : "Geheimnis (Token)"}
           <div className="programm-pfad">
             <input
               type="password"

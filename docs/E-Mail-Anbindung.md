@@ -10,7 +10,7 @@ E-Mail-Programms (Model Context Protocol); advOrdo ist dabei der MCP-Client. Es 
 
 | Programm | Verbindungsart | Eintrag |
 |---|---|---|
-| eM Client | Programm starten | Programm: `…\AppData\Local\Microsoft\WindowsApps\emclient.mcp.exe`, Argumente: `--mcp-secret {geheimnis}` |
+| eM Client | Programm starten | Programm: `…\AppData\Local\Microsoft\WindowsApps\emclient.mcp.exe`, Argumente leer, Geheimnis als Umgebungsvariable: `EMC_MCP_SECRET` (alternativ Argumente `--mcp-secret {geheimnis}`) |
 | Mailbird Next | Lokale Adresse | Adresse aus Einstellungen → Wingman AI, z. B. `https://127.0.0.1:52000/mcp`; Geheimnis = Token |
 | Thunderbird (Zusatzmodul thunderbird-mcp) | Programm starten | Programm: `node`, Argumente: Pfad zu `mcp-bridge.cjs` |
 

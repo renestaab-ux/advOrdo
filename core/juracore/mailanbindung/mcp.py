@@ -34,7 +34,7 @@ from .. import netzprotokoll
 
 PROTOKOLL_VERSION = "2025-06-18"
 CLIENT = {"name": "advOrdo", "version": "1"}
-ZEIT = 30.0  # Sekunden je Antwort
+ZEIT = 60.0  # Sekunden je Antwort (wie LM Studio)
 STDIO, HTTP = "stdio", "http"
 
 
@@ -73,7 +73,8 @@ def nur_lokal(adresse: str) -> str:
 class StdioVerbindung:
     """JSON-RPC über Standardein- und -ausgabe eines Hilfsprogramms."""
 
-    def __init__(self, befehl: str, argumente: list[str], anzeige: str, zeit: float = ZEIT):
+    def __init__(self, befehl: str, argumente: list[str], anzeige: str, zeit: float = ZEIT,
+                 umgebung: dict[str, str] | None = None):
         self.anzeige = anzeige  # Befehl ohne Geheimnis, für Protokoll und Fehlertexte
         self.zeit = zeit
         self._id = 0
@@ -86,7 +87,7 @@ class StdioVerbindung:
         try:
             self.prozess = subprocess.Popen(
                 [befehl, *argumente], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                env=os.environ.copy(), **zusatz)
+                env=os.environ.copy() | (umgebung or {}), **zusatz)
         except OSError as fehler:
             netzprotokoll.vermerken(self._ziel(), "E-Mail-Programm starten (MCP)", "START", anzeige, "",
                                     f"{type(fehler).__name__}: {fehler}", time.monotonic() - beginn)
