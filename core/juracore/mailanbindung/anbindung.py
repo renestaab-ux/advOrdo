@@ -51,6 +51,10 @@ _GESPERRT = ("send", "delete", "trash", "remove", "move", "archive", "forward", 
              "filter", "apply", "respond", "draft", "save", "write", "flag", "tag", "notify", "notification",
              "select", "display", "open", "compose", "senden", "loeschen", "verschieben")
 
+# Kurze Wörter, die nur als ganzes Wort gesperrt werden (sonst träfe „add“ auch „address“).
+_GESPERRT_WORT = {"pin", "unpin", "add", "star", "unstar", "label", "junk", "purge", "restore", "undo", "post",
+                  "put", "patch", "edit", "change", "modify", "assign", "attach", "upload", "import", "submit"}
+
 
 @dataclass
 class MailEinstellungen:
@@ -188,7 +192,7 @@ def _normal(name: str) -> str:
 
 def gesperrt(name: str, werkzeug: dict | None = None) -> bool:
     woerter = _normal(name).split()
-    if any(w.startswith(g) for w in woerter for g in _GESPERRT):
+    if any(w.startswith(g) for w in woerter for g in _GESPERRT) or _GESPERRT_WORT & set(woerter):
         return True
     hinweise = (werkzeug or {}).get("annotations") or {}
     return bool(isinstance(hinweise, dict) and hinweise.get("destructiveHint") is True)

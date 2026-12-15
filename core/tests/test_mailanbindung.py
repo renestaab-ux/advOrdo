@@ -199,3 +199,14 @@ def test_http_mit_ereignisstrom(tmp_path):
     finally:
         server.shutdown()
         netzprotokoll.einrichten(None)
+
+
+def test_zuordnung_em_client():
+    namen = ["search_emails", "get_email_data", "get_attachment", "save_attachment", "move_emails", "copy_emails",
+             "create_email", "list_folders", "create_folder", "rename_folder", "delete_folder", "empty_trash",
+             "empty_spam", "flag_email", "pin_email", "add_note", "mark_unread", "list_accounts"]
+    z = anbindung.zuordnen([{"name": n} for n in namen])
+    assert z == {"suchen": "search_emails", "lesen": "get_email_data", "anhaenge": None, "anhang": "get_attachment"}
+    frei = {n for n in namen if not anbindung.gesperrt(n)}
+    assert frei == {"search_emails", "get_email_data", "get_attachment", "list_folders", "list_accounts"}
+    assert not anbindung.gesperrt("get_email_address")
