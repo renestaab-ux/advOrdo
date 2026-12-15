@@ -15,7 +15,7 @@ WERKZEUGE = [
     {"name": "search_emails", "description": "Search e-mails",
      "inputSchema": {"type": "object", "properties": {
          "location": {"type": "string", "enum": ["inbox", "all"]}, "query": {"type": "string"},
-         "limit": {"type": "integer"}}, "required": ["location", "query"]}},
+         "sort_by": {"type": "string", "enum": ["relevance", "date_asc", "date_desc"]}, "limit": {"type": "integer"}}, "required": ["location", "query"]}},
     {"name": "get_email_data", "description": "Read e-mails",
      "inputSchema": {"type": "object", "properties": {
          "email_ids": {"type": "array", "items": {"type": "string"}}, "include_body": {"type": "boolean"},
@@ -69,7 +69,7 @@ for zeile in sys.stdin:
     elif m == "tools/call":
         a = p.get("arguments") or {}
         if p["name"] == "search_emails":
-            assert a["location"] == "all", a
+            assert a["location"] == "all" and a["sort_by"] == "date_desc", a
             treffer = [{k: v for k, v in x.items() if k not in ("body", "attachments")}
                        for x in MAILS.values() if a.get("query", "") in x["subject"]]
             r = text({"messages": treffer})

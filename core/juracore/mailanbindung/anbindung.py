@@ -508,6 +508,14 @@ def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sit
     argumente: dict = {feld: text.strip()}
     if g := next((f for f in _GRENZE if f in props), None):
         argumente[g] = int(limit)
+    # Neueste zuerst, wenn das Werkzeug eine Sortierung zur Auswahl anbietet (eM Client: ``sort_by``).
+    for f, d in props.items():
+        if f.lower() in ("sort_by", "sortby", "sort", "order_by", "orderby") and isinstance(d, dict) and \
+                isinstance(d.get("enum"), list):
+            neu = [w for w in d["enum"] if re.search(r"(?i)date|time|received", str(w)) and
+                   re.search(r"(?i)desc|newest|latest|neu", str(w))]
+            if neu:
+                argumente[f] = neu[0]
     argumente = _pflicht_ergaenzen(schema, argumente)
     with fabrik(pfad, e) as s:
         ergebnis = s.aufrufen(name, argumente)
