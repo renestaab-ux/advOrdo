@@ -271,3 +271,17 @@ def test_suchfehler_nennt_gesendetes_und_felder(kern, tmp_path):
         anbindung.suchen(kern.mail_datei, "12/26", 25)
     assert "Gesendet: Werkzeug search_emails" in str(fehler.value)
     assert "location (object, Pflicht" in str(fehler.value) and "query (?" in str(fehler.value)
+
+
+def test_suche_liefert_nur_kennungen(kern, tmp_path):
+    einrichten(kern, tmp_path, None, "--nur-ids")
+    aufruf(kern, "mail.pruefen")
+    t = aufruf(kern, "mail.suchen", text="12/26")["treffer"]
+    assert [(x["betreff"], x["von"][:20]) for x in t] == [("Ihr Zeichen 12/26 – Fristsetzung", "Amtsgericht Augsburg")]
+
+
+def test_kopf_mit_mime_und_em_client_datum():
+    k = anbindung.kopf({"subject": "=?utf-8?q?Gr=c3=bc=c3=9fe?=", "from": "=?utf-8?q?Ren=c3=a9_Staab?= <r@x.de>",
+                        "received_date": "2026-12-15T18:40:00+01:00"})
+    assert k["betreff"] == "Grüße" and k["von"] == "René Staab <r@x.de>" and k["datum"].startswith("2026-12-15")
+    assert anbindung.kopf({"zustell_datum_x": "2026-12-01"})["datum"] == "2026-12-01"

@@ -23,6 +23,7 @@ import tempfile
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
+from email.header import decode_header, make_header
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
@@ -326,13 +327,15 @@ def _erste(d: dict, schluessel: tuple[str, ...]) -> Any:
     return None
 
 
-_ID = ("id", "messageId", "message_id", "conversationId", "conversation_id", "uid", "messageUid", "headerMessageId",
+_ID = ("id", "email_id", "emailId", "messageId", "message_id", "conversationId", "conversation_id", "uid",
+       "messageUid", "headerMessageId",
        "threadId", "thread_id", "key")
 _BETREFF = ("subject", "betreff", "title", "topic")
 _VON = ("from", "sender", "von", "author", "fromAddress", "from_address")
 _AN = ("to", "recipients", "an", "toRecipients", "to_recipients")
-_DATUM = ("date", "receivedDate", "received", "receivedAt", "received_at", "dateReceived", "date_received",
-          "sentDate", "sent", "sentAt", "timestamp", "datum", "lastMessageDate", "time")
+_DATUM = ("date", "receivedDate", "received_date", "received", "receivedAt", "received_at", "dateReceived",
+          "date_received", "delivery_date", "deliveryDate", "sentDate", "sent_date", "sent", "sentAt",
+          "origination_date", "originationDate", "timestamp", "datum", "lastMessageDate", "time")
 _VORSCHAU = ("snippet", "preview", "bodyPreview", "summary", "excerpt")
 _TEXT = ("body", "text", "plainText", "plain_text", "bodyText", "body_text", "textBody", "text_body", "content",
          "bodyPlain", "body_plain", "html", "bodyHtml", "body_html", "htmlBody")
@@ -340,11 +343,21 @@ _ANHAENGE = ("attachments", "anhaenge", "files")
 _LISTEN = ("messages", "results", "conversations", "items", "emails", "mails", "threads", "data", "value", "hits")
 
 
+def _mime(text: str) -> str:
+    """Kodierte Wörter nach RFC 2047 („=?utf-8?q?Ren=c3=a9?=“) lesbar machen."""
+    if "=?" not in text:
+        return text
+    try:
+        return str(make_header(decode_header(text)))
+    except (ValueError, LookupError, UnicodeDecodeError):
+        return text
+
+
 def _als_text(wert: Any) -> str:
     if wert is None:
         return ""
     if isinstance(wert, str):
-        return wert
+        return _mime(wert)
     if isinstance(wert, dict):
         name, adresse = _erste(wert, ("name", "displayName")), _erste(wert, ("email", "address", "emailAddress"))
         if isinstance(adresse, dict):
@@ -386,6 +399,8 @@ def _datum_iso(wert: Any) -> str | None:
         except (OverflowError, OSError, ValueError):
             return None
     text = str(wert).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", text):
+        return text
     try:
         return datetime.fromisoformat(text.replace("Z", "+00:00")).astimezone().isoformat(timespec="minutes")
     except ValueError:
@@ -402,13 +417,21 @@ def _datum_iso(wert: Any) -> str | None:
     return None
 
 
+def _irgendein_datum(roh: dict) -> Any:
+    """Erstes Feld, dessen Name ein Datum nahelegt (``…date…``, ``…time…``), wenn kein bekanntes passt."""
+    for k, v in roh.items():
+        if isinstance(v, str | int | float) and re.search(r"(?i)date|time|datum", k) and _datum_iso(v):
+            return v
+    return None
+
+
 def kopf(roh: dict) -> dict:
     """Betreff, Absender, Datum und Vorschau einer Nachricht in den Feldnamen von advOrdo."""
     return {
         "betreff": _als_text(_erste(roh, _BETREFF)) or "(ohne Betreff)",
         "von": _als_text(_erste(roh, _VON)),
         "an": _als_text(_erste(roh, _AN)),
-        "datum": _datum_iso(_erste(roh, _DATUM)),
+        "datum": _datum_iso(_erste(roh, _DATUM) or _irgendein_datum(roh)),
         "vorschau": _als_text(_erste(roh, _VORSCHAU))[:300],
     }
 
@@ -649,12 +672,58 @@ def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sit
                 ergebnis = s.aufrufen(name, knapp)
             except mcp.McpFehler as zweiter:
                 raise mcp.McpFehler(_fehler_text(zweiter, name, knapp, schema)) from zweiter
-    daten = _inhalt(ergebnis)
-    treffer = [{"roh": r} | kopf(r) for r in _liste(daten)[: max(1, int(limit)) * 2]]
+        daten = _inhalt(ergebnis)
+        roh = _treffer_liste(daten)[: max(1, int(limit)) * 2]
+        # Manche Server (eM Client) liefern bei der Suche nur Kennungen: Kopfdaten dann gesammelt nachladen.
+        if roh and all(kopf(r)["betreff"] == "(ohne Betreff)" and not kopf(r)["von"] for r in roh):
+            roh = _kopfdaten_nachladen(s, e, roh)
+    treffer = [{"roh": r} | kopf(r) for r in roh]
     hinweis = None
     if not treffer and isinstance(daten, str) and daten.strip():
         hinweis = daten.strip()[:500]
+    elif treffer and all(t["betreff"] == "(ohne Betreff)" and not t["von"] for t in treffer):
+        felder = sorted({k for t in treffer for k in t["roh"]})
+        hinweis = ("Das E-Mail-Programm hat zu den Treffern keine Kopfdaten geliefert. Felder der Treffer: "
+                   + (", ".join(felder) or "keine"))
     return {"treffer": treffer, "werkzeug": name, "hinweis": hinweis}
+
+
+def _treffer_liste(daten: Any) -> list[dict]:
+    """Suchtreffer als Felder; eine bloße Liste von Kennungen wird zu ``[{"id": …}]``."""
+    if liste := _liste(daten):
+        return liste
+    kandidaten: Any = daten
+    if isinstance(daten, dict):
+        kandidaten = next((v for k, v in daten.items() if isinstance(v, list) and v
+                           and all(isinstance(x, str | int) for x in v)), [])
+    if isinstance(kandidaten, list) and kandidaten and all(isinstance(x, str | int) for x in kandidaten):
+        return [{"id": x} for x in kandidaten]
+    return []
+
+
+def _kopfdaten_nachladen(s: mcp.Sitzung, e: MailEinstellungen, roh: list[dict]) -> list[dict]:
+    name = e.zuordnung.get("lesen")
+    if not name or gesperrt(name):
+        return roh
+    schema = _schema(e, name)
+    props = _eigenschaften(schema)
+    ids = [_erste(r, _ID) for r in roh]
+    liste_feld = next((n for n, d in props.items() if _ist_kennung(n) and isinstance(d, dict)
+                       and d.get("type") == "array"), None)
+    ergebnisse: list[dict] = []
+    if liste_feld and all(i is not None for i in ids):
+        argumente = _pflicht_ergaenzen(schema, {liste_feld: ids})
+        ergebnisse = _liste(_inhalt(s.aufrufen(name, argumente)))
+    else:
+        for r, i in zip(roh, ids, strict=True):
+            daten = _inhalt(s.aufrufen(name, _argumente_aus(schema, [r], i)))
+            ergebnisse.append((_liste(daten) or [daten if isinstance(daten, dict) else {}])[0])
+    nach_id = {str(_erste(x, _ID)): x for x in ergebnisse if _erste(x, _ID) is not None}
+    aus = []
+    for nr, (r, i) in enumerate(zip(roh, ids, strict=True)):
+        extra = nach_id.get(str(i)) or (ergebnisse[nr] if len(ergebnisse) == len(roh) else {})
+        aus.append(r | {k: v for k, v in extra.items() if v not in (None, "") and k not in r})
+    return aus
 
 
 # --- Übernehmen ------------------------------------------------------------------------------------
@@ -692,8 +761,13 @@ def _nachricht_lesen(s: mcp.Sitzung, e: MailEinstellungen, roh: dict) -> tuple[d
         daten = {**liste[-1], "_alle": liste}
     felder = roh | {k: v for k, v in daten.items() if v not in (None, "")}
     text = _erste(daten, _TEXT)
+    if text is None:
+        # Unbekannter Feldname: das erste Feld mit „body“ oder „text“ im Namen (eM Client: je nach include_body).
+        text = next((v for k, v in daten.items() if re.search(r"(?i)body|text|plain", k)
+                     and not k.lower().startswith("include") and isinstance(v, str | dict) and v), None)
     if isinstance(text, dict):
-        text = _erste(text, ("text", "plain", "content", "html"))
+        text = _erste(text, ("text", "plain", "plain_text", "html_as_plaintext", "content", "html")) or next(
+            (v for v in text.values() if isinstance(v, str) and v.strip()), "")
     text = _als_text(text)
     if text and re.search(r"(?i)<(html|body|div|p|br)\b", text):
         text = _html_zu_text(text)
@@ -779,6 +853,9 @@ def uebernehmen(pfad: Path, nachrichten: list[dict], importiere: Callable[..., d
             eintrag: dict = {"betreff": k["betreff"], "anhaenge": [], "uebersprungen": []}
             try:
                 felder, text = _nachricht_lesen(s, e, roh)
+                if not text.strip():
+                    namen = ", ".join(sorted(k for k in felder if not k.startswith("_")))
+                    text = f"(Die Nachricht hat keinen lesbaren Text. Gelieferte Felder: {namen}.)"
                 anhaenge = _anhaenge(s, e, felder) if mit_anhaengen else []
                 k = kopf(felder)
                 datum = k["datum"] or ""

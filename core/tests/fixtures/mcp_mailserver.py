@@ -112,9 +112,17 @@ for zeile in sys.stdin:
                 continue
             treffer = [{k: v for k, v in x.items() if k not in ("body", "attachments")}
                        for x in MAILS.values() if passt(a["query"], x)]
-            r = text({"messages": treffer})
+            if "--nur-ids" in sys.argv:
+                r = text({"email_ids": [x["id"] for x in treffer]})
+            else:
+                r = text({"messages": treffer})
         elif p["name"] == "get_email_data":
             assert isinstance(a["email_ids"], list), a
+            if len(a["email_ids"]) > 1 or "include_body" not in a:  # Kopfdaten für die Trefferliste
+                r = text({"emails": [{k: v for k, v in MAILS[i].items() if k not in ("body", "attachments")}
+                                     for i in a["email_ids"]]})
+                senden({"jsonrpc": "2.0", "id": n["id"], "result": r})
+                continue
             mail = dict(MAILS[a["email_ids"][0]])
             if a.get("include_body", "NONE") == "NONE" or a.get("include_headers") is not None:
                 mail.pop("body")
