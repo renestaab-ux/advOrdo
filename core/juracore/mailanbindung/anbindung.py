@@ -699,6 +699,8 @@ def _anhang_holen(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, o
                                    _erste(a, ("attachmentId", "attachment_id", "id", "index", "partName")))
         inhalt = _bytes_aus(s.aufrufen(werkzeug, argumente))
     if inhalt is None:
+        inhalt = _anhang_in_datei(s, e, felder, a, ordner, name)
+    if inhalt is None:
         weg = _erste(a, ("path", "filePath", "file_path"))
         if isinstance(weg, str) and Path(weg).is_file():
             ziel = ordner / _dateiname(name)
@@ -715,3 +717,43 @@ def _anhang_holen(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, o
     except (ValueError, OSError, RuntimeError) as fehler:
         return {"name": name, "grund": str(fehler)}
     return {"name": name, "dokument_id": r["dokument_id"], "neu": r["neu"]}
+
+
+_PFADFELDER = ("file_path", "filePath", "path", "target_path", "targetPath", "destination", "destination_path")
+
+
+def speicher_werkzeug(e: MailEinstellungen) -> tuple[str, str] | None:
+    """Werkzeug, das einen Anhang in eine Datei schreibt (eM Client: ``save_attachment_to_file``), und sein Pfadfeld.
+
+    Ausnahme von der Sperre, aber eng: Nur Werkzeuge für Anhänge mit einem Pfadfeld, und advOrdo gibt als Ziel immer
+    einen eigenen, frisch angelegten Arbeitsordner an, der nach dem Übernehmen gelöscht wird. Am Postfach ändert es
+    nichts."""
+    for w in e.werkzeuge:
+        woerter = _normal(w["name"]).split()
+        if not any(x.startswith("attachment") for x in woerter) or not ({"save", "download", "export"} & set(woerter)):
+            continue
+        if any(x.startswith(g) for x in woerter for g in ("send", "delete", "move", "forward", "upload")):
+            continue
+        feld = next((f for f in _PFADFELDER if f in _eigenschaften(w.get("schema") or {})), None)
+        if feld:
+            return w["name"], feld
+    return None
+
+
+def _anhang_in_datei(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, ordner: Path,
+                     name: str) -> bytes | None:
+    gefunden = speicher_werkzeug(e)
+    if gefunden is None:
+        return None
+    werkzeug, feld = gefunden
+    ziel = (ordner / "anhaenge" / _dateiname(name)).resolve()
+    ziel.parent.mkdir(parents=True, exist_ok=True)
+    schema = _schema(e, werkzeug)
+    argumente = _argumente_aus(schema, [a], _erste(a, ("attachmentId", "attachment_id", "id", "index")))
+    argumente = {k: v for k, v in argumente.items() if k not in _PFADFELDER} | {feld: str(ziel)}
+    if "overwrite" in _eigenschaften(schema):
+        argumente["overwrite"] = False
+    s.aufrufen(werkzeug, argumente)
+    if ziel.is_file() and ziel.resolve().parent == (ordner / "anhaenge").resolve():
+        return ziel.read_bytes()
+    return None

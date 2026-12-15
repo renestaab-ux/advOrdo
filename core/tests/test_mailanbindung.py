@@ -26,8 +26,8 @@ def aufruf(kern, methode, **params):
     return antwort["result"]
 
 
-def einrichten(kern, tmp_path, protokoll=None):
-    argumente = [str(SERVER), "--mcp-secret", "GEHEIM"] + ([str(protokoll)] if protokoll else [])
+def einrichten(kern, tmp_path, protokoll=None, *zusatz):
+    argumente = [str(SERVER), "--mcp-secret", "GEHEIM"] + ([str(protokoll)] if protokoll else []) + list(zusatz)
     return aufruf(kern, "mail.einstellungen_setzen", aktiv=True, art="stdio", befehl=sys.executable,
                   argumente=argumente, geheimnis="GEHEIM")
 
@@ -56,7 +56,7 @@ def test_pruefen_ordnet_zu_und_sperrt(kern, tmp_path):
     assert stand["zuordnung"] == {"suchen": "search_emails", "lesen": "get_email_data", "anhaenge": None,
                                   "anhang": "get_attachment"}
     gesperrt = {w["name"] for w in stand["werkzeuge"] if w["gesperrt"]}
-    assert gesperrt == {"send_email", "delete_email", "display_email"}
+    assert gesperrt == {"send_email", "delete_email", "display_email", "save_attachment_to_file"}
     fehler = kern.bearbeite(json.dumps({"id": 1, "method": "mail.einstellungen_setzen",
                                         "params": {"zuordnung": {"lesen": "delete_email"}}}))
     assert "gesperrt" in fehler["error"]["message"]
@@ -218,3 +218,14 @@ def test_zuordnung_em_client():
     for n in ("pin_email", "add_note", "mark_unread", "flag_email"):
         assert anbindung.gesperrt(n), n
     assert not anbindung.gesperrt("get_email_address")
+
+
+def test_anhang_ueber_datei_in_eigenem_arbeitsordner(kern, con, tmp_path):
+    einrichten(kern, tmp_path, None, "--nur-speichern")
+    aufruf(kern, "mail.pruefen")
+    kern.con = con
+    a = akte.akte_anlegen(kern.akten, "Muster ./. Beispiel")
+    t = aufruf(kern, "mail.suchen", text="12/26")["treffer"][0]
+    r = kern.hintergrund_starten("mail.uebernehmen", {"akte_id": a["id"], "nachrichten": [t["roh"]]}, warten=True)
+    e = r["ergebnis"]["ergebnisse"][0]
+    assert [x["name"] for x in e["anhaenge"]] == ["Verfuegung.txt"], e

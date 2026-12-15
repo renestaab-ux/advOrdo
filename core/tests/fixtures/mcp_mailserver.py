@@ -9,7 +9,7 @@ import json
 import sys
 
 geheim = sys.argv[sys.argv.index("--mcp-secret") + 1] if "--mcp-secret" in sys.argv else None
-protokoll = sys.argv[-1] if len(sys.argv) > 3 else None
+protokoll = next((x for x in sys.argv[3:] if not x.startswith("--")), None)
 
 WERKZEUGE = [
     {"name": "search_emails", "description": "Search e-mails",
@@ -24,6 +24,10 @@ WERKZEUGE = [
     {"name": "get_attachment", "description": "Get attachment content",
      "inputSchema": {"type": "object", "properties": {"attachment_id": {"type": "string"}},
                      "required": ["attachment_id"]}},
+    {"name": "save_attachment_to_file", "description": "Save attachment",
+     "inputSchema": {"type": "object", "properties": {"attachment_id": {"type": "string"},
+                                                      "file_path": {"type": "string"},
+                                                      "overwrite": {"type": "boolean"}}}},
     {"name": "display_email", "description": "Show in UI", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "send_email", "description": "Send", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "delete_email", "description": "Delete", "inputSchema": {"type": "object", "properties": {}}},
@@ -81,6 +85,13 @@ for zeile in sys.stdin:
             if not a.get("include_attachments"):
                 mail.pop("attachments")
             r = text({"emails": [mail]})
+        elif p["name"] == "get_attachment" and "--nur-speichern" in sys.argv:
+            r = text({"id": a["attachment_id"], "name": "Verfuegung.txt", "size": 70})
+        elif p["name"] == "save_attachment_to_file":
+            assert a["overwrite"] is False, a
+            with open(a["file_path"], "wb") as f:
+                f.write("Verfügung: Frist zur Stellungnahme binnen zwei Wochen nach Zustellung.".encode())
+            r = text({"saved": True})
         elif p["name"] == "get_attachment":
             assert a == {"attachment_id": "a1"}, a
             inhalt = "Verfügung: Frist zur Stellungnahme binnen zwei Wochen nach Zustellung.".encode()
