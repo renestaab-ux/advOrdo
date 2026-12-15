@@ -65,7 +65,9 @@ def test_abbruch_trennt_laufende_anfrage_an_das_modell(rechnendes_modell):
     assert _Rechnet.angefragt.wait(3)
     beginn = time.monotonic()
     stand = auftraege.abbrechen(a["auftrag_id"])
-    assert stand["abbruch"] is True and stand["text"] == "Wird abgebrochen …"
+    # Das Trennen wirkt so schnell, dass der Auftrag schon beendet sein kann, bevor ``abbrechen`` seinen Stand
+    # liest (auf schnellen Rechnern, z. B. macOS in der CI); dann zeigt er gleich „abgebrochen“.
+    assert (stand["abbruch"] is True and stand["text"] == "Wird abgebrochen …") or stand["status"] == "abgebrochen"
     stand = _warte(lambda: auftraege.status(a["auftrag_id"]))
     assert stand["status"] == "abgebrochen" and stand["fehler"] is None and stand["abbruch"] is False
     assert time.monotonic() - beginn < 2
