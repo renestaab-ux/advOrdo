@@ -244,10 +244,24 @@ def test_geheimnis_als_umgebungsvariable(kern, tmp_path):
     assert "Umgebungsvariable" in fehler["error"]["message"]
 
 
-def test_suche_zweiter_versuch_ohne_sortierung(kern, tmp_path):
-    einrichten(kern, tmp_path, None, "--ohne-sortierung")
+def test_suchbedingung_wie_em_client():
+    schema = {"oneOf": [{"type": "object", "properties": {"properties": {"type": "object", "properties": {
+        "subject_contains": {"type": "string"}, "body_contains": {"type": "string"},
+        "from_contains": {"type": "array"}}}}}]}
+    assert anbindung.suchbedingung(schema, "7/26") == {"or": [
+        {"properties": {"subject_contains": "7/26"}}, {"properties": {"body_contains": "7/26"}},
+        {"properties": {"from_contains": ["7/26"]}}]}
+    b = anbindung.suchbedingung(schema, 'von:gericht betreff:"Ihr Zeichen"')
+    assert b == {"and": [{"properties": {"from_contains": ["gericht"]}},
+                         {"properties": {"subject_contains": "Ihr Zeichen"}}]}
+    assert anbindung.suchbedingung({"type": "string"}, "x") is None
+
+
+def test_suche_mit_zwei_woertern(kern, tmp_path):
+    einrichten(kern, tmp_path)
     aufruf(kern, "mail.pruefen")
-    assert len(aufruf(kern, "mail.suchen", text="12/26")["treffer"]) == 1
+    assert len(aufruf(kern, "mail.suchen", text="12/26 Augsburg")["treffer"]) == 1
+    assert aufruf(kern, "mail.suchen", text="12/26 Berlin")["treffer"] == []
 
 
 def test_suchfehler_nennt_gesendetes_und_felder(kern, tmp_path):
@@ -256,4 +270,4 @@ def test_suchfehler_nennt_gesendetes_und_felder(kern, tmp_path):
     with pytest.raises(mcp.McpFehler) as fehler:
         anbindung.suchen(kern.mail_datei, "12/26", 25)
     assert "Gesendet: Werkzeug search_emails" in str(fehler.value)
-    assert "location (object)" in str(fehler.value) and "query (string, Pflicht)" in str(fehler.value)
+    assert "location (object, Pflicht" in str(fehler.value) and "query (?" in str(fehler.value)

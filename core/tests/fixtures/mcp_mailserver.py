@@ -14,17 +14,29 @@ geheim = (sys.argv[sys.argv.index("--mcp-secret") + 1] if "--mcp-secret" in sys.
 protokoll = next((x for x in sys.argv[3:] if not x.startswith("--")), None)
 
 WERKZEUGE = [
-    {"name": "search_emails", "description": "Search e-mails",
+    {"name": "search_emails", "description": "Search e-mails (Schema wie eM Client 11, gekürzt)",
      "inputSchema": {"type": "object", "properties": {
          "location": {"type": "object", "properties": {
-             "folder_ids": {"type": "array"}, "account_ids": {"type": "array"},
-             "special_folders": {"type": "array"}, "include_subfolders": {"type": "boolean"}}},
-         "query": {"type": "string"},
-         "sort_by": {"type": "string", "enum": ["relevance", "date_asc", "date_desc"]}, "limit": {"type": "integer"}}, "required": ["query"]}},
+             "folder_ids": {"type": ["array", "null"]}, "account_ids": {"type": ["array", "null"]},
+             "special_folders": {"type": ["array", "null"]}, "include_subfolders": {"type": ["boolean", "null"]}}},
+         "query": {"default": None, "oneOf": [
+             {"type": "object", "properties": {"and": {"type": "array"}}, "required": ["and"]},
+             {"type": "object", "properties": {"or": {"type": "array"}}, "required": ["or"]},
+             {"type": "object", "properties": {"not": {"type": "object"}}, "required": ["not"]},
+             {"type": "object", "properties": {"properties": {"type": "object", "properties": {
+                 "subject_contains": {"type": "string"}, "body_contains": {"type": "string"},
+                 "from_contains": {"type": "array", "items": {"type": "string"}},
+                 "to_contains": {"type": "array", "items": {"type": "string"}},
+                 "unread": {"type": "boolean"}}}}, "required": ["properties"]}]},
+         "sort_by": {"type": ["array", "null"]},
+         "limit": {"type": "integer", "default": 10}}, "required": ["location"]}},
     {"name": "get_email_data", "description": "Read e-mails",
      "inputSchema": {"type": "object", "properties": {
-         "email_ids": {"type": "array", "items": {"type": "string"}}, "include_body": {"type": "boolean"},
-         "include_attachments": {"type": "boolean"}, "include_to": {"type": "boolean"}},
+         "email_ids": {"type": "array", "items": {"type": "string"}},
+         "include_body": {"type": "string", "default": "NONE",
+                          "enum": ["NONE", "PLAIN", "HTML", "HTML_AS_PLAINTEXT", "PLAIN_OR_HTML_AS_PLAINTEXT"]},
+         "include_attachments": {"type": "boolean", "default": False}, "include_to": {"type": "boolean"},
+         "include_headers": {"type": ["array", "null"]}},
          "required": ["email_ids"]}},
     {"name": "get_attachment", "description": "Get attachment content",
      "inputSchema": {"type": "object", "properties": {"attachment_id": {"type": "string"}},
@@ -47,6 +59,21 @@ MAILS = {
            "attachments": [{"attachment_id": "a1", "name": "Verfuegung.txt"},
                            {"attachment_id": "a2", "name": "Bild.png"}]},
 }
+
+
+def passt(b, mail):
+    if "and" in b:
+        return all(passt(x, mail) for x in b["and"])
+    if "or" in b:
+        return any(passt(x, mail) for x in b["or"])
+    if "not" in b:
+        return not passt(b["not"], mail)
+    for k, v in b["properties"].items():
+        feld = {"subject_contains": mail["subject"], "body_contains": mail["body"],
+                "from_contains": json.dumps(mail["from"]), "to_contains": json.dumps(mail["to"])}[k]
+        if not all(x.lower() in feld.lower() for x in (v if isinstance(v, list) else [v])):
+            return False
+    return True
 
 
 def senden(n):
@@ -78,18 +105,18 @@ for zeile in sys.stdin:
     elif m == "tools/call":
         a = p.get("arguments") or {}
         if p["name"] == "search_emails":
-            assert a["location"] == {}, a
-            if ("--ohne-sortierung" in sys.argv and "sort_by" in a) or "--suche-fehler" in sys.argv:
+            assert a["location"] == {} and "sort_by" not in a, a
+            if not isinstance(a.get("query"), dict) or "--suche-fehler" in sys.argv:
                 senden({"jsonrpc": "2.0", "id": n["id"], "result": {
-                    "isError": True, "content": [{"type": "text", "text": "An error occurred invoking 'search_emails'."}]}})
+                    "isError": True, "content": [{"type": "text", "text": "An email search query must be a JSON object."}]}})
                 continue
             treffer = [{k: v for k, v in x.items() if k not in ("body", "attachments")}
-                       for x in MAILS.values() if a.get("query", "") in x["subject"]]
+                       for x in MAILS.values() if passt(a["query"], x)]
             r = text({"messages": treffer})
         elif p["name"] == "get_email_data":
             assert isinstance(a["email_ids"], list), a
             mail = dict(MAILS[a["email_ids"][0]])
-            if not a.get("include_body"):
+            if a.get("include_body", "NONE") == "NONE" or a.get("include_headers") is not None:
                 mail.pop("body")
             if not a.get("include_attachments"):
                 mail.pop("attachments")

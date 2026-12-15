@@ -83,7 +83,7 @@ export default function MailHolen({
           value={text}
           autoFocus
           aria-label="Suche im E-Mail-Programm"
-          placeholder="Aktenzeichen, Absender oder Stichwort"
+          placeholder="Aktenzeichen oder Stichwort; von:, an:, betreff: grenzen ein"
           onChange={(e) => setText(e.target.value)}
         />
         <button type="submit" disabled={!!laeuft || !text.trim()}>

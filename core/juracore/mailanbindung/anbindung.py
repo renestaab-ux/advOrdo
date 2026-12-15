@@ -464,9 +464,19 @@ def _argumente_aus(schema: dict, quellen: list[dict], id_wert: Any = None, alles
         aus["id"] = id_wert
     if alles_lesen:
         for name, d in props.items():
-            if name not in aus and isinstance(d, dict) and d.get("type") == "boolean" and \
-                    name.lower().startswith(("include", "with")):
+            if name in aus or not isinstance(d, dict) or not name.lower().startswith(("include", "with")):
+                continue
+            typ = d.get("type")
+            if typ == "boolean" or (isinstance(typ, list) and "boolean" in typ):
                 aus[name] = True
+            elif isinstance(d.get("enum"), list):
+                # eM Client: include_body = NONE/PLAIN/HTML/…; Text bevorzugt, HTML als Text umgewandelt.
+                werte = [str(w) for w in d["enum"]]
+                for wunsch in ("PLAIN_OR_HTML_AS_PLAINTEXT", "HTML_AS_PLAINTEXT_OR_PLAIN", "PLAIN_OR_HTML", "PLAIN",
+                               "TEXT"):
+                    if wunsch in werte:
+                        aus[name] = wunsch
+                        break
     return _pflicht_ergaenzen(schema, aus)
 
 
@@ -543,6 +553,63 @@ _SUCHFELDER = ("query", "q", "search", "searchTerm", "search_term", "searchQuery
 _GRENZE = ("limit", "maxResults", "max_results", "count", "top", "pageSize", "page_size", "max")
 
 
+def _blatt(d: Any, tiefe: int = 0) -> dict | None:
+    """Die Felder einer verschachtelten Suchbedingung (eM Client: ``{"properties": {"subject_contains": …}}``)."""
+    if not isinstance(d, dict) or tiefe > 6:
+        return None
+    props = d.get("properties")
+    if isinstance(props, dict):
+        if any(k.endswith(("_contains", "_contain")) for k in props):
+            return props
+        for v in props.values():
+            if (b := _blatt(v, tiefe + 1)) is not None:
+                return b
+    for schluessel in ("oneOf", "anyOf", "allOf"):
+        for v in d.get(schluessel) or []:
+            if (b := _blatt(v, tiefe + 1)) is not None:
+                return b
+    return None
+
+
+_PRAEFIXE = {"von": "from", "from": "from", "an": "to", "to": "to", "betreff": "subject", "subject": "subject",
+             "text": "body", "inhalt": "body", "anhang": "attachment_name"}
+
+
+def suchbedingung(definition: Any, text: str) -> dict | None:
+    """Baut aus einem Suchtext eine verschachtelte Bedingung, wenn das Suchfeld ein Objekt erwartet (eM Client).
+
+    Jedes Wort muss vorkommen (UND), in Betreff, Text, Absender oder Empfänger (ODER). ``von:``, ``an:``,
+    ``betreff:``, ``text:`` und ``anhang:`` beschränken ein Wort auf ein Feld."""
+    felder = _blatt(definition)
+    if felder is None:
+        return None
+
+    def bedingung(feld: str, wort: str) -> dict | None:
+        for name in (f"{feld}_contains", f"{feld}_contain"):
+            if name in felder:
+                art = felder[name].get("type") if isinstance(felder[name], dict) else None
+                wert = [wort] if art == "array" or (isinstance(art, list) and "array" in art) else wort
+                return {"properties": {name: wert}}
+        return None
+
+    teile = []
+    for wort in re.findall(r'(?:\w+:)?"[^"]+"|\S+', text.strip()):
+        praefix, _, rest = wort.partition(":")
+        if rest and praefix.lower() in _PRAEFIXE:
+            feld, wort = _PRAEFIXE[praefix.lower()], rest
+            b = bedingung(feld, wort.strip('"'))
+            if b:
+                teile.append(b)
+            continue
+        wort = wort.strip('"')
+        oder = [b for f in ("subject", "body", "from", "to") if (b := bedingung(f, wort))]
+        if oder:
+            teile.append(oder[0] if len(oder) == 1 else {"or": oder})
+    if not teile:
+        return None
+    return teile[0] if len(teile) == 1 else {"and": teile}
+
+
 def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> dict:
     e = _bereit(pfad)
     name = _rolle(e, "suchen")
@@ -553,7 +620,12 @@ def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sit
         pflicht = [p for p in schema.get("required") or [] if (props.get(p) or {}).get("type") == "string"]
         feld = pflicht[0] if pflicht else next((p for p, d in props.items() if (d or {}).get("type") == "string"),
                                                "query")
-    argumente: dict = {feld: text.strip()}
+    such_wert: Any = text.strip()
+    definition = props.get(feld)
+    if isinstance(definition, dict) and definition.get("type") != "string" and \
+            (bedingung := suchbedingung(definition, text)) is not None:
+        such_wert = bedingung
+    argumente: dict = {feld: such_wert}
     if g := next((f for f in _GRENZE if f in props), None):
         argumente[g] = int(limit)
     # Neueste zuerst, wenn das Werkzeug eine Sortierung zur Auswahl anbietet (eM Client: ``sort_by``).
@@ -570,7 +642,7 @@ def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sit
             ergebnis = s.aufrufen(name, argumente)
         except mcp.McpFehler as fehler:
             # Zweiter Versuch nur mit Suchtext und Pflichtfeldern: Sortierung oder Grenze sind oft der Grund.
-            knapp = _ort_ergaenzen(schema, _pflicht_ergaenzen(schema, {feld: text.strip()}))
+            knapp = _ort_ergaenzen(schema, _pflicht_ergaenzen(schema, {feld: such_wert}))
             if knapp == argumente:
                 raise mcp.McpFehler(_fehler_text(fehler, name, argumente, schema)) from fehler
             try:
