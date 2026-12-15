@@ -13,21 +13,25 @@ protokoll = sys.argv[-1] if len(sys.argv) > 3 else None
 
 WERKZEUGE = [
     {"name": "search_emails", "description": "Search e-mails",
-     "inputSchema": {"type": "object", "properties": {"query": {"type": "string"}, "limit": {"type": "integer"}},
-                     "required": ["query"]}},
-    {"name": "get_email", "description": "Read one e-mail",
-     "inputSchema": {"type": "object", "properties": {"message_id": {"type": "string"}, "folder": {"type": "string"}},
-                     "required": ["message_id"]}},
+     "inputSchema": {"type": "object", "properties": {
+         "location": {"type": "string", "enum": ["inbox", "all"]}, "query": {"type": "string"},
+         "limit": {"type": "integer"}}, "required": ["location", "query"]}},
+    {"name": "get_email_data", "description": "Read e-mails",
+     "inputSchema": {"type": "object", "properties": {
+         "email_ids": {"type": "array", "items": {"type": "string"}}, "include_body": {"type": "boolean"},
+         "include_attachments": {"type": "boolean"}, "include_to": {"type": "boolean"}},
+         "required": ["email_ids"]}},
     {"name": "get_attachment", "description": "Get attachment content",
-     "inputSchema": {"type": "object", "properties": {"message_id": {"type": "string"},
-                                                      "attachment_id": {"type": "string"}}}},
+     "inputSchema": {"type": "object", "properties": {"attachment_id": {"type": "string"}},
+                     "required": ["attachment_id"]}},
+    {"name": "display_email", "description": "Show in UI", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "send_email", "description": "Send", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "delete_email", "description": "Delete", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_contacts", "description": "Contacts", "inputSchema": {"type": "object", "properties": {}}},
 ]
 
 MAILS = {
-    "m1": {"message_id": "m1", "folder": "Inbox", "subject": "Ihr Zeichen 12/26 – Fristsetzung",
+    "m1": {"id": "m1", "folder": "Inbox", "subject": "Ihr Zeichen 12/26 – Fristsetzung",
            "from": {"name": "Amtsgericht Augsburg", "email": "poststelle@ag-a.example"},
            "to": [{"email": "kanzlei@example.org"}], "date": "2026-12-01T09:30:00+01:00",
            "body": "Sehr geehrte Damen und Herren,\n\ndie Klageerwiderung ist bis zum 15.01.2027 einzureichen.\n",
@@ -65,12 +69,20 @@ for zeile in sys.stdin:
     elif m == "tools/call":
         a = p.get("arguments") or {}
         if p["name"] == "search_emails":
+            assert a["location"] == "all", a
             treffer = [{k: v for k, v in x.items() if k not in ("body", "attachments")}
                        for x in MAILS.values() if a.get("query", "") in x["subject"]]
             r = text({"messages": treffer})
-        elif p["name"] == "get_email":
-            r = text(MAILS[a["message_id"]])
+        elif p["name"] == "get_email_data":
+            assert isinstance(a["email_ids"], list), a
+            mail = dict(MAILS[a["email_ids"][0]])
+            if not a.get("include_body"):
+                mail.pop("body")
+            if not a.get("include_attachments"):
+                mail.pop("attachments")
+            r = text({"emails": [mail]})
         elif p["name"] == "get_attachment":
+            assert a == {"attachment_id": "a1"}, a
             inhalt = "Verfügung: Frist zur Stellungnahme binnen zwei Wochen nach Zustellung.".encode()
             r = {"content": [{"type": "resource", "resource": {
                 "uri": "attachment://a1", "mimeType": "text/plain", "blob": base64.b64encode(inhalt).decode()}}]}

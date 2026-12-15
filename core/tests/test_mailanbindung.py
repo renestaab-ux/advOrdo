@@ -53,10 +53,10 @@ def test_pruefen_ordnet_zu_und_sperrt(kern, tmp_path):
     einrichten(kern, tmp_path)
     stand = aufruf(kern, "mail.pruefen")
     assert stand["server"] == "Testmail 1.0"
-    assert stand["zuordnung"] == {"suchen": "search_emails", "lesen": "get_email", "anhaenge": None,
+    assert stand["zuordnung"] == {"suchen": "search_emails", "lesen": "get_email_data", "anhaenge": None,
                                   "anhang": "get_attachment"}
     gesperrt = {w["name"] for w in stand["werkzeuge"] if w["gesperrt"]}
-    assert gesperrt == {"send_email", "delete_email"}
+    assert gesperrt == {"send_email", "delete_email", "display_email"}
     fehler = kern.bearbeite(json.dumps({"id": 1, "method": "mail.einstellungen_setzen",
                                         "params": {"zuordnung": {"lesen": "delete_email"}}}))
     assert "gesperrt" in fehler["error"]["message"]
@@ -202,11 +202,19 @@ def test_http_mit_ereignisstrom(tmp_path):
 
 
 def test_zuordnung_em_client():
-    namen = ["search_emails", "get_email_data", "get_attachment", "save_attachment", "move_emails", "copy_emails",
-             "create_email", "list_folders", "create_folder", "rename_folder", "delete_folder", "empty_trash",
-             "empty_spam", "flag_email", "pin_email", "add_note", "mark_unread", "list_accounts"]
+    # Werkzeugliste von eM Client (René, 2026-12-15).
+    namen = ["rename_folder", "create_email", "copy_folder", "display_conversation", "delete_folder", "display_email",
+             "get_attachment", "empty_email_trash_folder", "search_emails_in_conversation", "move_conversations",
+             "search_email_conversations", "empty_email_spam_folder", "move_folder", "move_emails",
+             "create_email_folder", "list_email_folders", "list_special_email_folders_only", "copy_emails",
+             "copy_conversations", "check_email_folder_status", "get_conversation_data", "update_email",
+             "search_emails", "delete_conversations", "delete_emails", "get_email_data", "list_email_accounts"]
     z = anbindung.zuordnen([{"name": n} for n in namen])
     assert z == {"suchen": "search_emails", "lesen": "get_email_data", "anhaenge": None, "anhang": "get_attachment"}
     frei = {n for n in namen if not anbindung.gesperrt(n)}
-    assert frei == {"search_emails", "get_email_data", "get_attachment", "list_folders", "list_accounts"}
+    assert frei == {"get_attachment", "search_emails_in_conversation", "search_email_conversations",
+                    "list_email_folders", "list_special_email_folders_only", "check_email_folder_status",
+                    "get_conversation_data", "search_emails", "get_email_data", "list_email_accounts"}
+    for n in ("pin_email", "add_note", "mark_unread", "flag_email"):
+        assert anbindung.gesperrt(n), n
     assert not anbindung.gesperrt("get_email_address")

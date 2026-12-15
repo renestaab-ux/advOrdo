@@ -417,23 +417,58 @@ def _eigenschaften(schema: dict) -> dict:
     return p if isinstance(p, dict) else {}
 
 
-def _argumente_aus(schema: dict, quellen: list[dict], id_wert: Any = None) -> dict:
+def _ist_kennung(name: str) -> bool:
+    n = name.lower()
+    return n in {s.lower() for s in _ID} or n.endswith(("id", "ids")) or n == "uid"
+
+
+def _passend(wert: Any, definition: Any) -> Any:
+    """Einzelwert in eine Liste packen, wenn das Feld eine Liste erwartet (eM Client: ``email_ids``)."""
+    if isinstance(definition, dict) and definition.get("type") == "array" and not isinstance(wert, list):
+        return [wert]
+    return wert
+
+
+def _argumente_aus(schema: dict, quellen: list[dict], id_wert: Any = None, alles_lesen: bool = False) -> dict:
     """Füllt die Felder eines Werkzeugs mit gleichnamigen Werten aus ``quellen`` (Suchtreffer, Nachricht, Anhang);
-    ein Kennungsfeld ohne Gegenstück bekommt ``id_wert``."""
+    ein Kennungsfeld ohne Gegenstück bekommt ``id_wert``. ``alles_lesen`` schaltet Schalter wie ``include_body`` ein
+    (eM Client liefert Text und Anhänge sonst nicht mit). Pflichtfelder ohne Wert bekommen ihre Vorgabe."""
     props = _eigenschaften(schema)
     aus: dict = {}
-    for name in props:
+    for name, d in props.items():
         for q in quellen:
-            if name in q and q[name] not in (None, ""):
-                aus[name] = q[name]
+            for schluessel in (name, name[:-1] if name.endswith("s") else None):
+                if schluessel and schluessel in q and q[schluessel] not in (None, ""):
+                    aus[name] = _passend(q[schluessel], d)
+                    break
+            if name in aus:
                 break
-    if id_wert is not None and not any(n in aus for n in props if n.lower().endswith("id") or n.lower() == "uid"):
-        for name in props:
-            if name.lower() in {s.lower() for s in _ID} or name.lower().endswith("id"):
-                aus[name] = id_wert
+    if id_wert is not None and not any(_ist_kennung(n) for n in aus):
+        for name, d in props.items():
+            if _ist_kennung(name):
+                aus[name] = _passend(id_wert, d)
                 break
     if not props and id_wert is not None:
         aus["id"] = id_wert
+    if alles_lesen:
+        for name, d in props.items():
+            if name not in aus and isinstance(d, dict) and d.get("type") == "boolean" and \
+                    name.lower().startswith(("include", "with")):
+                aus[name] = True
+    return _pflicht_ergaenzen(schema, aus)
+
+
+def _pflicht_ergaenzen(schema: dict, aus: dict) -> dict:
+    props = _eigenschaften(schema)
+    for name in schema.get("required") or []:
+        d = props.get(name)
+        if name in aus or not isinstance(d, dict):
+            continue
+        if "default" in d:
+            aus[name] = d["default"]
+        elif isinstance(d.get("enum"), list) and d["enum"]:
+            alle = [w for w in d["enum"] if str(w).lower() in ("all", "everywhere", "any", "alle")]
+            aus[name] = (alle or d["enum"])[0]
     return aus
 
 
@@ -473,6 +508,7 @@ def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sit
     argumente: dict = {feld: text.strip()}
     if g := next((f for f in _GRENZE if f in props), None):
         argumente[g] = int(limit)
+    argumente = _pflicht_ergaenzen(schema, argumente)
     with fabrik(pfad, e) as s:
         ergebnis = s.aufrufen(name, argumente)
     daten = _inhalt(ergebnis)
@@ -500,7 +536,7 @@ def _nachricht_lesen(s: mcp.Sitzung, e: MailEinstellungen, roh: dict) -> tuple[d
     name = e.zuordnung.get("lesen")
     if not name or gesperrt(name):
         return roh, _als_text(_erste(roh, _TEXT))
-    argumente = _argumente_aus(_schema(e, name), [roh], _erste(roh, _ID))
+    argumente = _argumente_aus(_schema(e, name), [roh], _erste(roh, _ID), alles_lesen=True)
     daten = _inhalt(s.aufrufen(name, argumente))
     if isinstance(daten, list):
         daten = next((x for x in daten if isinstance(x, dict)), {"text": "\n".join(str(x) for x in daten)})
@@ -512,6 +548,8 @@ def _nachricht_lesen(s: mcp.Sitzung, e: MailEinstellungen, roh: dict) -> tuple[d
     innen = _erste(daten, ("message", "email", "mail"))
     if isinstance(innen, dict):
         daten = innen
+    elif not _erste(daten, ("messages",)) and (liste := _liste(daten)):
+        daten = liste[0]  # z. B. eM Client: {"emails": [{…}]} auf ``email_ids``
     elif (liste := _erste(daten, ("messages",))) and isinstance(liste, list) and isinstance(liste[-1], dict):
         daten = {**liste[-1], "_alle": liste}
     felder = roh | {k: v for k, v in daten.items() if v not in (None, "")}
