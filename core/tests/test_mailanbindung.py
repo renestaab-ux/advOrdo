@@ -191,7 +191,7 @@ def test_http_mit_ereignisstrom(tmp_path):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         netzprotokoll.einrichten(tmp_path / "netz.jsonl")
-        with mcp.Sitzung(mcp.HttpVerbindung(f"http://127.0.0.1:{server.server_port}/mcp", "TOKEN")) as s:
+        with mcp.Sitzung(mcp.HttpVerbindung(f"http://127.0.0.1:{server.server_port}/mcp", "Bearer TOKEN")) as s:
             assert s.server["name"] == "HTTP-Test"
             assert [w["name"] for w in s.werkzeuge()] == ["search_conversations"]
         text = (tmp_path / "netz.jsonl").read_text(encoding="utf-8")

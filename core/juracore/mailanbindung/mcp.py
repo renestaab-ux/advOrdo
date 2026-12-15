@@ -185,7 +185,8 @@ class HttpVerbindung:
     def __init__(self, adresse: str, token: str | None, zeit: float = ZEIT):
         self.host = nur_lokal(adresse)
         self.adresse = adresse.strip()
-        self.token = token
+        # Aus einer Konfiguration kopiert („Bearer abc…“): das Wort nicht doppelt senden.
+        self.token = token[7:].strip() if token and token[:7].lower() == "bearer " else token
         self.zeit = zeit
         self.sitzung: str | None = None
         self.version: str | None = None
