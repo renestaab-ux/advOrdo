@@ -242,3 +242,18 @@ def test_geheimnis_als_umgebungsvariable(kern, tmp_path):
     fehler = kern.bearbeite(json.dumps({"id": 1, "method": "mail.einstellungen_setzen",
                                         "params": {"geheimnis_variable": "EMC MCP"}}))
     assert "Umgebungsvariable" in fehler["error"]["message"]
+
+
+def test_suche_zweiter_versuch_ohne_sortierung(kern, tmp_path):
+    einrichten(kern, tmp_path, None, "--ohne-sortierung")
+    aufruf(kern, "mail.pruefen")
+    assert len(aufruf(kern, "mail.suchen", text="12/26")["treffer"]) == 1
+
+
+def test_suchfehler_nennt_gesendetes_und_felder(kern, tmp_path):
+    einrichten(kern, tmp_path, None, "--suche-fehler")
+    aufruf(kern, "mail.pruefen")
+    with pytest.raises(mcp.McpFehler) as fehler:
+        anbindung.suchen(kern.mail_datei, "12/26", 25)
+    assert "Gesendet: Werkzeug search_emails" in str(fehler.value)
+    assert "location (string, Pflicht: inbox/all)" in str(fehler.value)

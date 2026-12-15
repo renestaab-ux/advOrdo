@@ -75,7 +75,11 @@ for zeile in sys.stdin:
     elif m == "tools/call":
         a = p.get("arguments") or {}
         if p["name"] == "search_emails":
-            assert a["location"] == "all" and a["sort_by"] == "date_desc", a
+            assert a["location"] == "all", a
+            if ("--ohne-sortierung" in sys.argv and "sort_by" in a) or "--suche-fehler" in sys.argv:
+                senden({"jsonrpc": "2.0", "id": n["id"], "result": {
+                    "isError": True, "content": [{"type": "text", "text": "An error occurred invoking 'search_emails'."}]}})
+                continue
             treffer = [{k: v for k, v in x.items() if k not in ("body", "attachments")}
                        for x in MAILS.values() if a.get("query", "") in x["subject"]]
             r = text({"messages": treffer})

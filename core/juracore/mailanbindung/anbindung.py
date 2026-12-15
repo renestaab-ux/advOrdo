@@ -470,6 +470,26 @@ def _argumente_aus(schema: dict, quellen: list[dict], id_wert: Any = None, alles
     return _pflicht_ergaenzen(schema, aus)
 
 
+def _fehler_text(fehler: Exception, name: str, argumente: dict, schema: dict) -> str:
+    gesendet = mcp.beschreibe("tools/call", {"name": name, "arguments": argumente})
+    return f"{fehler} Gesendet: {gesendet}. {_felder_text(schema)}"
+
+
+def _felder_text(schema: dict) -> str:
+    """Die Felder eines Werkzeugs für Fehlermeldungen: Name, Art, Pflicht, Auswahl."""
+    pflicht = set(schema.get("required") or [])
+    teile = []
+    for name, d in _eigenschaften(schema).items():
+        d = d if isinstance(d, dict) else {}
+        t = f"{name} ({d.get('type', '?')}{', Pflicht' if name in pflicht else ''}"
+        if isinstance(d.get("enum"), list):
+            t += ": " + "/".join(str(w) for w in d["enum"][:8])
+        if d.get("description"):
+            t += f"; {str(d['description'])[:80]}"
+        teile.append(t + ")")
+    return "Felder des Werkzeugs: " + (", ".join(teile) if teile else "keine angegeben") + "."
+
+
 def _pflicht_ergaenzen(schema: dict, aus: dict) -> dict:
     props = _eigenschaften(schema)
     for name in schema.get("required") or []:
@@ -530,7 +550,17 @@ def suchen(pfad: Path, text: str, limit: int = 25, fabrik: Callable[..., mcp.Sit
                 argumente[f] = neu[0]
     argumente = _pflicht_ergaenzen(schema, argumente)
     with fabrik(pfad, e) as s:
-        ergebnis = s.aufrufen(name, argumente)
+        try:
+            ergebnis = s.aufrufen(name, argumente)
+        except mcp.McpFehler as fehler:
+            # Zweiter Versuch nur mit Suchtext und Pflichtfeldern: Sortierung oder Grenze sind oft der Grund.
+            knapp = _pflicht_ergaenzen(schema, {feld: text.strip()})
+            if knapp == argumente:
+                raise mcp.McpFehler(_fehler_text(fehler, name, argumente, schema)) from fehler
+            try:
+                ergebnis = s.aufrufen(name, knapp)
+            except mcp.McpFehler as zweiter:
+                raise mcp.McpFehler(_fehler_text(zweiter, name, knapp, schema)) from zweiter
     daten = _inhalt(ergebnis)
     treffer = [{"roh": r} | kopf(r) for r in _liste(daten)[: max(1, int(limit)) * 2]]
     hinweis = None
