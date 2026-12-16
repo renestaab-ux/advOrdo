@@ -536,11 +536,17 @@ def vorschlaege(abschnitte: list[dict], dokument_datum: str | None = None, land:
             ergebnis.append({"art": "frist", "titel": _titel_frist(satz), "datum": datum,
                              "fundstelle": {"abschnitt": a["nr"], "seite": a.get("seite"), "text": satz}})
         kontext = " ".join(x["text"] for x in abschnitte[max(0, i - 1): i + 1])
-        for m in _TERMIN.finditer(text):
+        # Endet der Abschnitt mitten im Satz („… am 18.12.2026 um“ / „10 Uhr.“, etwa bei umbrochenen E-Mails),
+        # gehört der nächste Abschnitt zum Termin dazu.
+        termin_text = text
+        if i + 1 < len(abschnitte) and not re.search(r"[.!?:;]\s*$", text):
+            termin_text = f"{text.rstrip()} {abschnitte[i + 1]['text'].lstrip()}"
+        for m in _TERMIN.finditer(termin_text):
             datum = _iso(m, 2)
-            if not datum or "termin" not in kontext.casefold() or (dokument_datum and datum < dokument_datum):
+            if m.start() >= len(text) or not datum or "termin" not in kontext.casefold() or \
+                    (dokument_datum and datum < dokument_datum):
                 continue
-            satz = _satz(text, m.start(), m.end())
+            satz = _satz(termin_text, m.start(), m.end())
             if "termin" not in satz.casefold() and i > 0:
                 satz = f"{abschnitte[i - 1]['text'].strip()} {satz}"  # „Termin … wird bestimmt auf“ steht davor
             ergebnis.append({"art": "termin", "titel": _titel_termin(kontext), "datum": datum,

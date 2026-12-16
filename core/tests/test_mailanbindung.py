@@ -304,3 +304,16 @@ def test_zeilenenden_der_mail_bleiben_ein_absatz(tmp_path):
     assert [a["text"] for a in abschnitte] == ["7/26 JW", "Termin übernehmen: am 18.12.2026 um 10 Uhr."]
     v = kalender.vorschlaege(abschnitte, "2026-12-15")
     assert [(x["art"], x["datum"], x["uhrzeit"]) for x in v] == [("termin", "2026-12-18", "10:00")]
+
+
+def test_termin_ueber_zwei_abschnitte():
+    """eM Client liefert umbrochene Zeilen mitunter als eigene Absätze."""
+    from juracore.aktenverwaltung import kalender
+
+    abschnitte = [{"nr": n, "seite": None, "text": t} for n, t in enumerate([
+        "Dies ist eine Testmail.", "Folgenden Termin übernehmen:",
+        "Besprechung mit Gegenseite bzgl. Vergleich am Freitag den 18.12.2026 um", "10 Uhr."], 1)]
+    v = kalender.vorschlaege(abschnitte, "2026-12-15")
+    assert [(x["art"], x["datum"], x["uhrzeit"], x["fundstelle"]["abschnitt"]) for x in v] == \
+        [("termin", "2026-12-18", "10:00", 3)]
+    assert v[0]["fundstelle"]["text"].endswith("um 10 Uhr.")
