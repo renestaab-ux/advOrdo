@@ -195,8 +195,8 @@ export default function Rechtsquellen({ onAkte }: { onAkte: () => void }) {
         <h3>API-Token (freiwillig)</h3>
         <p>
           {oldp?.token
-            ? "Ein API-Token ist hinterlegt (im Schlüsselbund des Systems). Es gilt ein eigenes Kontingent von 1.000 Anfragen je Stunde."
-            : "Ohne Konto erlaubt Open Legal Data 500 Anfragen je Stunde und IP-Adresse. Mit einem kostenlosen Konto und API-Token (de.openlegaldata.io → Konto → API) sind es 1.000 je Stunde."}
+            ? "Ein API-Token ist hinterlegt (im Schlüsselbund des Systems). Es gilt ein eigenes Kontingent von 1.000 Anfragen je Stunde, mit vervollständigtem Profil bei Open Legal Data 2.000; „Kontingent abfragen“ zeigt den genauen Wert."
+            : "Ohne Konto erlaubt Open Legal Data 500 Anfragen je Stunde und IP-Adresse. Mit einem kostenlosen Konto und API-Token (de.openlegaldata.io → Konto → API) sind es 1.000 je Stunde, mit vervollständigtem Profil 2.000."}
         </p>
         <label>
           API-Token
