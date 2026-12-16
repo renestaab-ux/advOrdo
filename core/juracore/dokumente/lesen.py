@@ -299,6 +299,8 @@ def _lies_text(pfad: Path, fmt: str) -> Dokument:
         text = roh.decode("utf-8-sig")
     except UnicodeDecodeError:
         text = roh.decode("cp1252", "replace")  # ältere Windows-Dateien
+    # „\r\r\n“ entsteht, wenn Text mit \r\n unter Windows im Textmodus geschrieben wurde: ein Umbruch, kein Absatz.
+    text = text.replace("\r\r\n", "\n")
     zeilen: list[str | None] = []
     for roh_zeile in text.splitlines():
         if not roh_zeile.strip():

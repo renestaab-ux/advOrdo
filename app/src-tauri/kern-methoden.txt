@@ -168,6 +168,11 @@ lesezeichen.ordner_anlegen
 lesezeichen.ordner_loeschen
 lesezeichen.ordner_umbenennen
 lesezeichen.seite
+mail.einstellungen
+mail.einstellungen_setzen
+mail.pruefen
+mail.suchen
+mail.uebernehmen
 marke.druckbild_setzen
 marke.hintergrund_setzen
 marke.kurz_setzen

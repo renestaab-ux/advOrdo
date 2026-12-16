@@ -22,6 +22,7 @@ import io
 import json
 import re
 import socket
+import ssl
 import subprocess
 import threading
 import time
@@ -108,9 +109,10 @@ def einstellungen_setzen(datei: Path, tage: int, hoechstens: int) -> dict:
     return einstellungen(datei)
 
 
-def oeffner(*handler: urllib.request.BaseHandler) -> urllib.request.OpenerDirector:
-    """Wie ``urllib.request.build_opener``, mit Protokoll; eigene HTTP(S)-Handler ersetzen die Standardhandler."""
-    return urllib.request.build_opener(*handler, _ProtokollHTTP(), _ProtokollHTTPS())
+def oeffner(*handler: urllib.request.BaseHandler, tls: ssl.SSLContext | None = None) -> urllib.request.OpenerDirector:
+    """Wie ``urllib.request.build_opener``, mit Protokoll; eigene HTTP(S)-Handler ersetzen die Standardhandler.
+    ``tls`` ersetzt die TLS-Einstellungen (nur für Verbindungen zum eigenen Rechner gedacht)."""
+    return urllib.request.build_opener(*handler, _ProtokollHTTP(), _ProtokollHTTPS(context=tls))
 
 
 @contextlib.contextmanager
@@ -388,6 +390,29 @@ def _schreibe(anfrage: urllib.request.Request, status: int | None, fehler: str |
                 _kuerze(datei)
         except OSError:
             pass  # ein volles oder gesperrtes Laufwerk darf keinen Abruf verhindern
+
+
+def vermerken(ziel: str, zweck: str, methode: str, adresse: str, gesendet: str, fehler: str | None = None,
+              dauer: float = 0.0, ort_: str = GERAET, status: int | None = None) -> None:
+    """Eintrag für eine Verbindung, die nicht über ``urllib`` läuft, etwa zu einem Hilfsprogramm auf dem eigenen
+    Rechner, mit dem der Kern über Ein- und Ausgabe spricht (E-Mail-Programm per MCP)."""
+    datei = _datei
+    if datei is None:
+        return
+    z = zweck
+    if (a := _anlass.get()) and a not in z:
+        z = a if z in a else f"{a}: {z}"
+    e = {"zeit": datetime.now().astimezone().isoformat(timespec="seconds"), "ziel": ziel, "ort": ort_, "zweck": z,
+         "methode": methode, "adresse": adresse, "gesendet": gesendet, "status": status, "fehler": fehler,
+         "dauer_ms": round(dauer * 1000)}
+    zeile = json.dumps(e, ensure_ascii=False) + "\n"
+    with _sperre:
+        try:
+            datei.parent.mkdir(parents=True, exist_ok=True)
+            with open(datei, "a", encoding="utf-8") as f:
+                f.write(zeile)
+        except OSError:
+            pass
 
 
 def _kuerze_sicher(datei: Path) -> None:
