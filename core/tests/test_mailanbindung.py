@@ -89,6 +89,9 @@ def test_suchen_und_uebernehmen_mit_anhang(kern, con, tmp_path):
     # Die Fristvorschläge der Akte finden die Frist aus der Mail.
     vorschlaege = aufruf(kern, "akten.kalender_vorschlaege", akte_id=a["id"])
     assert any(v.get("datum") == "2027-01-15" for v in vorschlaege), vorschlaege
+    # Auch ein Termin ohne Minutenangabe („um 10 Uhr“) wird erkannt.
+    assert any(v.get("art") == "termin" and v["datum"] == "2026-12-18" and v["uhrzeit"] == "10:00"
+               for v in vorschlaege), vorschlaege
 
     # Nie aufgerufen: Senden oder Löschen.
     namen = [json.loads(z).get("params", {}).get("name") for z in protokoll.read_text().splitlines()]

@@ -423,7 +423,7 @@ _BIS = re.compile(r"\b(?:bis zum|bis spätestens|spätestens bis zum|spätestens
 _ZUGESTELLT = re.compile(r"\bzugestellt\s+am\s+" + _DATUM, re.IGNORECASE)
 _TERMIN = re.compile(
     r"(?:(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag),?\s+)?(?:den\s+)?" + _DATUM +
-    r",?\s+(?:um\s+)?(\d{1,2})[:.](\d{2})\s*Uhr(?:,?\s*(?:im\s+)?((?:Sitzungs)?[Ss]aal\s*[\w./-]+|Raum\s*[\w./-]+))?")
+    r",?\s+(?:um\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*Uhr(?:,?\s*(?:im\s+)?((?:Sitzungs)?[Ss]aal\s*[\w./-]+|Raum\s*[\w./-]+))?")
 _AUFGEHOBEN = re.compile(r"Termin\s+(?:vom|am)\s+" + _DATUM + r"[^.]{0,120}?\b(aufgehoben|verlegt)")
 _FRIST_WORTE = re.compile(r"Frist|Gelegenheit|aufgegeben|erwidern|Stellungnahme|nachzureichen|einzureichen|"
                           r"vorzulegen|zu begleichen|widersprechen", re.IGNORECASE)
@@ -544,7 +544,7 @@ def vorschlaege(abschnitte: list[dict], dokument_datum: str | None = None, land:
             if "termin" not in satz.casefold() and i > 0:
                 satz = f"{abschnitte[i - 1]['text'].strip()} {satz}"  # „Termin … wird bestimmt auf“ steht davor
             ergebnis.append({"art": "termin", "titel": _titel_termin(kontext), "datum": datum,
-                             "uhrzeit": f"{int(m.group(5)):02d}:{m.group(6)}", "ort": m.group(7) or "",
+                             "uhrzeit": f"{int(m.group(5)):02d}:{m.group(6) or '00'}", "ort": m.group(7) or "",
                              "fundstelle": {"abschnitt": a["nr"], "seite": a.get("seite"), "text": satz}})
         for m in _AUFGEHOBEN.finditer(text):
             datum = _iso(m)
