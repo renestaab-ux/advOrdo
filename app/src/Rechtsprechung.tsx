@@ -372,7 +372,7 @@ export default function Rechtsprechung({
           </p>
         ) : (
           <p className="erklaerung">
-            Entscheidungen bei rechtsprechung-im-internet.de, gesetze-bayern.de und NeuRIS suchen. Ein Treffer öffnet sich
+            Entscheidungen bei rechtsprechung-im-internet.de, gesetze-bayern.de, NeuRIS und Open Legal Data suchen. Ein Treffer öffnet sich
             rechts; von dort kommt er in die Sammlung und auf Wunsch gleich in eine Akte.
           </p>
         )}

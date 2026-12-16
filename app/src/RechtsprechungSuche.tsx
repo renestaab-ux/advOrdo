@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useState } from "react";
 import {
   BAYERN_GERICHTSBARKEITEN,
+  OLDP_SORTIERUNGEN,
   RECHERCHE_GERICHTE,
   RECHERCHE_QUELLE_NAME,
   RechercheErgebnis,
@@ -22,6 +23,7 @@ const LEER: RechercheFelder = {
   norm: "",
   von: "",
   bis: "",
+  sortierung: "relevance",
 };
 
 export function trefferSchluessel(t: Pick<RechercheTreffer, "quelle" | "doknr">): string {
@@ -51,14 +53,14 @@ export default function RechtsprechungSuche({
   const [quelle, setQuelle] = useState<RechercheQuelle>("rii");
   const [felder, setFelder] = useState<RechercheFelder>(LEER);
   const [ergebnis, setErgebnis] = useState<RechercheErgebnis | null>(null);
-  const [neuris, setNeuris] = useState(false);
+  const [aktiv, setAktiv] = useState<RechtsprechungQuellen>({ neuris: false, oldp: false });
   const [laeuft, setLaeuft] = useState<string | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
 
   useEffect(() => {
     kern<RechtsprechungQuellen>("rechtsprechung.quellen").then(
-      (q) => setNeuris(q.neuris),
-      () => setNeuris(false),
+      (q) => setAktiv(q),
+      () => setAktiv({ neuris: false, oldp: false }),
     );
   }, []);
 
@@ -120,7 +122,15 @@ export default function RechtsprechungSuche({
     setFehler(null);
   }
 
-  const quellen: RechercheQuelle[] = neuris ? ["rii", "bayern", "neuris"] : ["rii", "bayern"];
+  const quellen: RechercheQuelle[] = [
+    "rii",
+    "bayern",
+    ...(aktiv.neuris ? (["neuris"] as const) : []),
+    ...(aktiv.oldp ? (["oldp"] as const) : []),
+  ];
+  const oldp = quelle === "oldp";
+  const oldpVolltext = oldp && !!(felder.volltext.trim() || felder.norm.trim());
+  const aus = [!aktiv.neuris && "NeuRIS", !aktiv.oldp && "Open Legal Data (alle Gerichte)"].filter(Boolean);
   const zeitraum = (
     <label>
       Zeitraum (von – bis)
@@ -145,9 +155,9 @@ export default function RechtsprechungSuche({
           </button>
         ))}
       </div>
-      {!neuris && (
+      {aus.length > 0 && (
         <p className="leise">
-          NeuRIS lässt sich unter{" "}
+          {aus.join(" und ")} {aus.length === 1 ? "lässt" : "lassen"} sich unter{" "}
           <button className="link" onClick={onQuellen}>
             Einstellungen → Rechtsquellen
           </button>{" "}
@@ -167,6 +177,11 @@ export default function RechtsprechungSuche({
                 ))}
               </select>
             </label>
+          ) : oldp ? (
+            <label>
+              Gericht
+              <input {...feld("gericht")} placeholder="z. B. LG Augsburg, OLG Hamm, BGH" />
+            </label>
           ) : (
             <label>
               Gericht
@@ -182,20 +197,32 @@ export default function RechtsprechungSuche({
             {quelle === "rii" ? "Aktenzeichen oder ECLI" : "Aktenzeichen"}
             <input
               {...feld("aktenzeichen")}
-              placeholder={quelle === "bayern" ? "z. B. 7 U 1234/22" : "z. B. VIII ZR 103/15"}
+              placeholder={quelle === "bayern" || oldp ? "z. B. 7 U 1234/22" : "z. B. VIII ZR 103/15"}
             />
           </label>
           <label>
             {quelle === "neuris" ? "Suchbegriff" : "Volltext"}
             <input {...feld("volltext")} placeholder="z. B. Gebrauchtwagen Beweislastumkehr" />
           </label>
-          {quelle === "rii" && (
+          {(quelle === "rii" || oldp) && (
             <label>
               Norm
-              <input {...feld("norm")} placeholder="z. B. § 476 BGB" />
+              <input {...feld("norm")} placeholder={oldp ? "z. B. § 536 BGB, Art. 14 GG" : "z. B. § 476 BGB"} />
             </label>
           )}
           {zeitraum}
+          {oldpVolltext && (
+            <label>
+              Sortierung
+              <select {...feld("sortierung")}>
+                {OLDP_SORTIERUNGEN.map((s) => (
+                  <option key={s.wert} value={s.wert}>
+                    {s.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
         </div>
         <div className="recherche-aktionen">
           <button type="submit" disabled={leer || !!laeuft || gesperrt}>
@@ -218,6 +245,9 @@ export default function RechtsprechungSuche({
             {imVerzeichnis
               ? "Gericht, Aktenzeichen und Zeitraum sucht die App im geladenen Verzeichnis, ohne Netz."
               : "Die Suchbegriffe gehen an die Seite. Namen oder Aktenzeichen eigener Mandate nur eingeben, wenn das gewollt ist."}
+            {oldp &&
+              " Volltext: „genaue Wendung“, mietr* für Wortanfänge, -Wort schließt aus, OR nur groß geschrieben. " +
+                "Das Aktenzeichen sucht genau und wirkt nur ohne Volltext und Norm."}
           </span>
         </div>
       </form>
@@ -232,7 +262,11 @@ export default function RechtsprechungSuche({
         <>
           <p className="leise">
             {ergebnis.ort === "verzeichnis" ? "Im Verzeichnis" : `Bei ${RECHERCHE_QUELLE_NAME[ergebnis.quelle]}`}:{" "}
-            {ergebnis.gesamt.toLocaleString("de-DE")} Treffer, neueste zuerst.
+            {ergebnis.gesamt.toLocaleString("de-DE")} Treffer
+            {ergebnis.quelle === "oldp" && oldpVolltext
+              ? `, ${OLDP_SORTIERUNGEN.find((s) => s.wert === (felder.sortierung || "relevance"))?.reihenfolge}`
+              : ", neueste zuerst"}
+            .{ergebnis.hinweis && ` ${ergebnis.hinweis}.`}
           </p>
           <ul className="sammlung-eintraege">
             {ergebnis.treffer.map((t) => {
@@ -259,6 +293,11 @@ export default function RechtsprechungSuche({
                     {t.titel && <p className="volltext-titel">{t.titel}</p>}
                     {t.normen && <p className="fundort">Normen: {t.normen}</p>}
                     {t.ausschnitt && <p className="recherche-ausschnitt">{t.ausschnitt}</p>}
+                    {!!t.zitiert_von && (
+                      <p className="fundort">
+                        Von {t.zitiert_von} {t.zitiert_von === 1 ? "Entscheidung" : "Entscheidungen"} zitiert
+                      </p>
+                    )}
                   </div>
                 </li>
               );

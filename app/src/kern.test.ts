@@ -66,6 +66,7 @@ import {
   type Arbeitskopie,
   exportTeile,
   rechercheFelder,
+  oldpKontingentText,
   riiOnline,
   trefferTitel,
 } from "./kern";
@@ -651,7 +652,16 @@ describe("kiModusName", () => {
 });
 
 describe("Online-Recherche", () => {
-  const leer = { gericht: "", gerichtsbarkeit: "", aktenzeichen: "", volltext: "", norm: "", von: "", bis: "" };
+  const leer = {
+    gericht: "",
+    gerichtsbarkeit: "",
+    aktenzeichen: "",
+    volltext: "",
+    norm: "",
+    von: "",
+    bis: "",
+    sortierung: "relevance",
+  };
 
   it("sucht bei rechtsprechung-im-internet.de nur mit Volltext, Norm oder ECLI auf der Seite", () => {
     expect(riiOnline({ ...leer, aktenzeichen: "VIII ZR 103/15" })).toBe(false);
@@ -665,6 +675,28 @@ describe("Online-Recherche", () => {
     expect(rechercheFelder("rii", f)).toEqual({ gericht: "BGH", norm: "§ 1 BGB", volltext: "x" });
     expect(rechercheFelder("bayern", f)).toEqual({ gerichtsbarkeit: "Ordentliche Gerichtsbarkeit", volltext: "x" });
     expect(rechercheFelder("neuris", f)).toEqual({ gericht: "BGH", volltext: "x" });
+    expect(rechercheFelder("oldp", f)).toEqual({ gericht: "BGH", norm: "§ 1 BGB", volltext: "x" });
+  });
+
+  it("sendet bei Open Legal Data die Sortierung nur mit Volltext oder Norm", () => {
+    expect(rechercheFelder("oldp", { ...leer, volltext: "Schimmel", sortierung: "most_cited" })).toEqual({
+      volltext: "Schimmel",
+      sortierung: "most_cited",
+    });
+    expect(rechercheFelder("oldp", { ...leer, aktenzeichen: "5a C 199/15", sortierung: "date" })).toEqual({
+      aktenzeichen: "5a C 199/15",
+    });
+    expect(rechercheFelder("oldp", { ...leer, sortierung: "date" })).toEqual({});
+  });
+
+  it("beschreibt das Kontingent bei Open Legal Data", () => {
+    const k = { angemeldet: false, stufe: "anonymous", grenze: 500, fenster_sekunden: 3600, genutzt: 12, frei: 488 };
+    expect(oldpKontingentText({ ...k, warten_sekunden: null })).toBe(
+      "488 von 500 Anfragen je Stunde frei (ohne Konto, je IP-Adresse).",
+    );
+    expect(oldpKontingentText({ ...k, angemeldet: true, grenze: 1000, frei: 1000, warten_sekunden: null })).toBe(
+      "1000 von 1000 Anfragen je Stunde frei (mit API-Token).",
+    );
   });
 
   it("betitelt Treffer wie gespeicherte Entscheidungen", () => {

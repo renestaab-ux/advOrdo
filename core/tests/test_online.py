@@ -121,14 +121,27 @@ def test_zustaendig():
     assert online.zustaendig("BGH", "VIII ZR 1/26", verzeichnis.NICHT_GEFUNDEN, {"bayern"}) is None
     assert online.zustaendig("BGH", "VIII ZR 1/26", verzeichnis.NICHT_GEFUNDEN, {"bayern", "neuris"}) == "neuris"
     assert online.zustaendig("BGH", "VIII ZR 1/26", verzeichnis.BELEGT, {"bayern", "neuris"}) is None
+    # Open Legal Data: alle übrigen Gerichte, Bundesgerichte nur ohne NeuRIS; bayerische bleiben bei Bayern
+    alle = {"bayern", "neuris", "oldp"}
+    assert online.zustaendig("OLG Hamm", "7 U 1/23", verzeichnis.AUSSERHALB, alle) == "oldp"
+    assert online.zustaendig("AG Saarburg", "5a C 199/15", verzeichnis.AUSSERHALB, alle) == "oldp"
+    assert online.zustaendig("BGH", "VIII ZR 1/26", verzeichnis.NICHT_GEFUNDEN, alle) == "neuris"
+    assert online.zustaendig("BGH", "VIII ZR 1/26", verzeichnis.NICHT_GEFUNDEN, {"bayern", "oldp"}) == "oldp"
+    assert online.zustaendig("OLG München", "7 U 1/23", verzeichnis.AUSSERHALB, alle) == "bayern"
+    assert online.zustaendig("", "7 U 1/23", verzeichnis.AUSSERHALB, {"bayern", "neuris"}) is None
 
 
 def test_einstellungen(tmp_path):
     datei = tmp_path / "quellen.json"
-    assert online.einstellungen(datei) == {"neuris": False}
+    assert online.einstellungen(datei) == {"neuris": False, "oldp": False}
     assert online.quellen(online.einstellungen(datei)) == {"bayern"}
-    assert online.einstellungen_setzen(datei, True) == {"neuris": True}
+    assert online.einstellungen_setzen(datei, True) == {"neuris": True, "oldp": False}
     assert online.quellen(online.einstellungen(datei)) == {"bayern", "neuris"}
+    # Open Legal Data schalten, ohne NeuRIS zu ändern
+    assert online.einstellungen_setzen(datei, oldp_an=True) == {"neuris": True, "oldp": True}
+    assert online.quellen(online.einstellungen(datei)) == {"bayern", "neuris", "oldp"}
+    datei.write_text("[]", encoding="utf-8")  # kaputte Datei: alles aus
+    assert online.einstellungen(datei) == {"neuris": False, "oldp": False}
 
 
 def test_bayerisches_zitat_online_pruefen_und_volltext_laden(akten, con, tmp_path):
@@ -235,9 +248,11 @@ def test_nicht_gefunden_und_fehler(akten, con, tmp_path):
 
 def test_rpc_quellen(tmp_path):
     kern = rpc.Kern(tmp_path / "wissensbasis.sqlite", tmp_path / "archiv")
-    assert kern.methoden["rechtsprechung.quellen"]() == {"neuris": False}
-    assert kern.methoden["rechtsprechung.quellen_setzen"](neuris=True) == {"neuris": True}
+    assert kern.methoden["rechtsprechung.quellen"]() == {"neuris": False, "oldp": False}
+    assert kern.methoden["rechtsprechung.quellen_setzen"](neuris=True) == {"neuris": True, "oldp": False}
     assert kern._online_quellen() == {"bayern", "neuris"}
+    assert kern.methoden["rechtsprechung.quellen_setzen"](oldp=True) == {"neuris": True, "oldp": True}
+    assert kern._online_quellen() == {"bayern", "neuris", "oldp"}
     a = akte.akte_anlegen(kern.akten, "Leer")
     assert kern.online_pruefen(a["id"]) == {"geprueft": [], "fehler": []}
 

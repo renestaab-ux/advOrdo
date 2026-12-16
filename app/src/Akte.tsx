@@ -818,7 +818,7 @@ export default function Akte({
   }
 
   async function onlinePruefen() {
-    const e = await ausfuehren("Suche zitierte Entscheidungen bei gesetze-bayern.de bzw. NeuRIS …", () =>
+    const e = await ausfuehren("Suche zitierte Entscheidungen online (gesetze-bayern.de, NeuRIS, Open Legal Data) …", () =>
       kernImHintergrund<{ geprueft: { zitat: string; quelle: string; status: UrteilStatus }[]; fehler: { zitat: string; quelle: string; fehler: string }[] }>(
         "akten.online_pruefen",
         { akte_id: akteId },

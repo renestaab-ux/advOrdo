@@ -611,7 +611,7 @@ Einstellungen → **Diagnose öffnen** → „Prüfung starten“ prüft nachein
 freier Speicher), die Datenbanken (`PRAGMA quick_check`), das Archiv der Rechtsquellen (jede Datei gegen ihre
 SHA-256-Prüfsumme), Texterkennung, externe Programme, Mitteilungen des Systems, das lokale Sprachmodell, die externe
 KI (nur wenn eingebunden; abgefragt wird die Modellliste) und die Rechtsquellen im Internet (Gesetze im Internet,
-EUR-Lex, Rechtsprechung im Internet, gesetze-bayern.de, NeuRIS wenn eingeschaltet, XRepository für das
+EUR-Lex, Rechtsprechung im Internet, gesetze-bayern.de, NeuRIS und Open Legal Data wenn eingeschaltet, XRepository für das
 Gerichtsverzeichnis; jeweils nur die ersten Bytes).
 Jeder Fehler kommt mit einer verständlichen Meldung und einem Hinweis „Was tun“. „Bericht kopieren“ legt das Ergebnis
 als Text in die Zwischenablage; er enthält keine Dokumentinhalte und keine Schlüssel.
@@ -688,10 +688,15 @@ zurück auf Standard).
 - Zitate der **Bundesgerichte**, die im Verzeichnis fehlen (z. B. ganz neue Entscheidungen), sucht die App bei
   **NeuRIS**, dem Rechtsinformationsportal des Bundes. NeuRIS ist noch in der Testphase und deshalb zunächst aus;
   einschalten in den **Einstellungen → Rechtsquellen** („NeuRIS-Rechtsprechung nutzen“).
+- Zitate **aller übrigen Gerichte** (z. B. LG Hamburg, AG Köln, OLG Hamm, Arbeits- und Verwaltungsgerichte) und der
+  Bundesgerichte, solange NeuRIS aus ist, sucht die App bei **Open Legal Data** (de.openlegaldata.io, über 430.000
+  Entscheidungen aller Gerichte, angebunden über deren MCP-Schnittstelle). Auch das ist zunächst aus; einschalten in
+  den **Einstellungen → Rechtsquellen** („Open Legal Data nutzen“). Ohne Konto sind 500 Anfragen je Stunde erlaubt,
+  mit kostenlosem API-Token 1.000. Einzelheiten: [docs/Open-Legal-Data.md](docs/Open-Legal-Data.md).
 
 Was online gefunden wird, gilt als belegt (die Quelle steht im Hinweis), und „Volltext laden“ holt die
 Entscheidung dann aus dieser Quelle: bei Bayern das ZIP (Archiv `RECHTSPRECHUNG/bayern/`), bei NeuRIS das HTML
-(`RECHTSPRECHUNG/neuris/`), jeweils unverändert unter der SHA-256-Prüfsumme. Die Ergebnisse der Online-Prüfung
+(`RECHTSPRECHUNG/neuris/`), bei Open Legal Data die JSON-Antwort (`RECHTSPRECHUNG/oldp/`), jeweils unverändert unter der SHA-256-Prüfsumme. Die Ergebnisse der Online-Prüfung
 sind öffentliche Angaben ohne Bezug zur Akte und liegen in der Wissensbasis; ein Zitat wird nur einmal abgefragt.
 
 **Sammlung im Bereich „Rechtsprechung“:** Dort stehen alle gespeicherten Entscheidungen aus allen Akten, je Datei
@@ -714,7 +719,9 @@ rechtsprechung-im-internet.de: Gericht, Aktenzeichen und Zeitraum sucht die App 
 mit Volltext, Norm (z. B. „§ 476 BGB“) oder ECLI fragt sie die Suche der Seite ab (25 Treffer je Seite, „Weitere
 Treffer laden“, höchstens 200). Gerichtsentscheidungen Bayern: Gerichtsbarkeit, Aktenzeichen, Volltext, Zeitraum
 (erste Trefferseite; für mehr die Suche eingrenzen). NeuRIS (nur wenn unter Einstellungen → Rechtsquellen
-eingeschaltet): Gericht, Aktenzeichen, Suchbegriff, Zeitraum. Gesucht wird erst auf „Suchen“; an die Quelle gehen nur
+eingeschaltet): Gericht, Aktenzeichen, Suchbegriff, Zeitraum. Open Legal Data (wenn eingeschaltet): Gericht als
+freie Eingabe („LG Augsburg“), Aktenzeichen, Volltext, Norm („§ 536 BGB“, „Art. 14 GG“), Zeitraum und Sortierung
+(Relevanz, neueste, meistzitierte); mit Volltext oder Norm höchstens 50 Treffer, sonst „Weitere Treffer laden“. Gesucht wird erst auf „Suchen“; an die Quelle gehen nur
 die eingegebenen Begriffe. Ein Treffer öffnet sich rechts, ohne gespeichert zu werden; **In die Sammlung** übernimmt
 ihn (unverändert im Roharchiv, SHA-256), **In die Sammlung und Akte zuordnen …** ordnet ihn zugleich einer Akte zu.
 Schon gespeicherte Treffer tragen „in der Sammlung“.
@@ -722,7 +729,8 @@ Schon gespeicherte Treffer tragen „in der Sammlung“.
 Nutzung: Nach den Nutzungshinweisen von gesetze-bayern.de dürfen Vorschriften und Entscheidungen uneingeschränkt
 weiterverwendet werden; die redaktionellen Leitsätze (C.H.Beck) sind urheberrechtlich geschützt, die Datenbank
 nach §§ 87a ff. UrhG. Gerichtsentscheidungen sind amtliche Werke (§ 5 UrhG). Die App ruft deshalb nur einzelne
-Entscheidungen ab, nie den ganzen Bestand.
+Entscheidungen ab, nie den ganzen Bestand. Open Legal Data: Datenbank unter der Open Database License (ODbL) 1.0;
+Richtigkeit und Vollständigkeit ohne Gewähr.
 
 Ohne App:
 
@@ -730,7 +738,7 @@ Ohne App:
 juracore rechtsprechung-laden                       # Verzeichnis abrufen (oder --datei rii-toc.xml)
 juracore urteil "BGH, Urteil vom 12.10.2016 – VIII ZR 103/15"
 juracore urteil "BGH, VIII ZR 103/15" --volltext  # lädt den Volltext und zeigt Leitsatz und Randnummern
-juracore urteil "OLG München, Urteil vom 14.03.2023 – 7 U 1234/22" --online --volltext  # Bayern bzw. NeuRIS
+juracore urteil "OLG München, Urteil vom 14.03.2023 – 7 U 1234/22" --online --volltext  # Bayern, NeuRIS bzw. Open Legal Data
 ```
 
 ## Wissensbasis: Gesetze

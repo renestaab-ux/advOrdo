@@ -46,11 +46,12 @@ export interface UrteilEintrag {
   online_gesperrt?: string | null;
 }
 
-export type OnlineQuelle = "bayern" | "neuris";
+export type OnlineQuelle = "bayern" | "neuris" | "oldp";
 
 export const ONLINE_QUELLE: Record<OnlineQuelle, string> = {
   bayern: "gesetze-bayern.de",
   neuris: "NeuRIS (Testphase)",
+  oldp: "Open Legal Data",
 };
 
 /** Herkunftshinweis der Quellen, aus denen Volltexte geladen werden. */
@@ -59,6 +60,8 @@ export const QUELLEN_HINWEIS: Partial<Record<UrteilQuelle, string>> = {
   bayern:
     "Quelle: Bürgerservice BAYERN.RECHT (gesetze-bayern.de). Redaktionell bearbeitete, anonymisierte Fassung, kein amtlicher Text; redaktionelle Leitsätze urheberrechtlich geschützt.",
   neuris: "Quelle: Rechtsinformationsportal des Bundes, Testphase – ohne Gewähr. Kein amtlicher Text.",
+  oldp:
+    "Quelle: Open Legal Data (openlegaldata.io), Datenbank unter der Open Database License (ODbL) 1.0. Amtliche Werke sind gemeinfrei (§ 5 UrhG); Richtigkeit und Vollständigkeit ohne Gewähr, kein amtlicher Text.",
 };
 
 export type UrteilQuelle = "manuell" | "rii" | OnlineQuelle;
@@ -66,6 +69,32 @@ export type UrteilQuelle = "manuell" | "rii" | OnlineQuelle;
 /** Welche Online-Quellen genutzt werden; gesetze-bayern.de ist immer an. */
 export interface RechtsprechungQuellen {
   neuris: boolean;
+  oldp: boolean;
+}
+
+/** Open Legal Data: an oder aus und ob ein API-Token hinterlegt ist (das Token selbst gibt der Kern nie heraus). */
+export interface OldpEinstellungen {
+  aktiv: boolean;
+  token: boolean;
+}
+
+/** Kontingent bei Open Legal Data laut Server (``whoami``). */
+export interface OldpKontingent {
+  angemeldet: boolean;
+  stufe: string | null;
+  grenze: number | null;
+  fenster_sekunden: number | null;
+  genutzt: number | null;
+  frei: number | null;
+  warten_sekunden: number | null;
+}
+
+/** „488 von 500 Anfragen je Stunde frei (ohne Konto)“. */
+export function oldpKontingentText(k: OldpKontingent): string {
+  const stunden = (k.fenster_sekunden ?? 3600) / 3600;
+  const fenster = stunden === 1 ? "Stunde" : `${stunden.toLocaleString("de-DE")} Stunden`;
+  const zugang = k.angemeldet ? "mit API-Token" : "ohne Konto, je IP-Adresse";
+  return `${k.frei ?? "?"} von ${k.grenze ?? "?"} Anfragen je ${fenster} frei (${zugang}).`;
 }
 
 /** Eine Entscheidung im Volltext zur Akte, z. B. ein PDF-Ausdruck aus juris. */
@@ -154,7 +183,7 @@ export interface SammlungSuche {
 }
 
 /** Quellen der Online-Recherche im Bereich „Rechtsprechung“. */
-export type RechercheQuelle = "rii" | "bayern" | "neuris";
+export type RechercheQuelle = "rii" | "bayern" | "neuris" | "oldp";
 
 /** Ein Treffer der Online-Recherche; ``urteil_id`` ist gesetzt, wenn die Entscheidung schon gespeichert ist. */
 export interface RechercheTreffer {
@@ -170,6 +199,8 @@ export interface RechercheTreffer {
   ausschnitt: string | null;
   link: string | null;
   urteil_id: number | null;
+  /** Open Legal Data: wie oft andere Entscheidungen diese zitieren. */
+  zitiert_von?: number | null;
 }
 
 export interface RechercheErgebnis {
@@ -179,6 +210,8 @@ export interface RechercheErgebnis {
   treffer: RechercheTreffer[];
   gesamt: number;
   weitere: boolean;
+  /** Zusatz der Quelle, z. B. welches Gericht gemeint war (Open Legal Data). */
+  hinweis?: string | null;
 }
 
 /** Felder der Suchmasken; leere Felder werden nicht gesendet. */
@@ -190,13 +223,22 @@ export interface RechercheFelder {
   norm: string;
   von: string;
   bis: string;
+  /** Open Legal Data, nur mit Volltext oder Norm: relevance, date, most_cited. */
+  sortierung: string;
 }
 
 export const RECHERCHE_QUELLE_NAME: Record<RechercheQuelle, string> = {
   rii: "rechtsprechung-im-internet.de",
   bayern: "Gerichtsentscheidungen Bayern",
   neuris: "NeuRIS (Testphase)",
+  oldp: "Open Legal Data",
 };
+
+export const OLDP_SORTIERUNGEN: { wert: string; name: string; reihenfolge: string }[] = [
+  { wert: "relevance", name: "Relevanz", reihenfolge: "beste Treffer zuerst" },
+  { wert: "date", name: "Neueste zuerst", reihenfolge: "neueste zuerst" },
+  { wert: "most_cited", name: "Meistzitiert zuerst", reihenfolge: "meistzitierte zuerst" },
+];
 
 export const RECHERCHE_GERICHTE = ["BVerfG", "BGH", "BVerwG", "BFH", "BAG", "BSG", "BPatG"];
 
@@ -222,8 +264,16 @@ export function rechercheFelder(quelle: RechercheQuelle, f: RechercheFelder): Pa
     rii: ["gericht", "aktenzeichen", "volltext", "norm", "von", "bis"],
     bayern: ["gerichtsbarkeit", "aktenzeichen", "volltext", "von", "bis"],
     neuris: ["gericht", "aktenzeichen", "volltext", "von", "bis"],
+    oldp: ["gericht", "aktenzeichen", "volltext", "norm", "von", "bis"],
   };
-  return Object.fromEntries(je[quelle].filter((k) => f[k].trim()).map((k) => [k, f[k].trim()]));
+  const felder: Partial<RechercheFelder> = Object.fromEntries(
+    je[quelle].filter((k) => f[k].trim()).map((k) => [k, f[k].trim()]),
+  );
+  // Sortierung zählt nur mit Volltext oder Norm und füllt allein keine Suche.
+  if (quelle === "oldp" && (felder.volltext || felder.norm) && f.sortierung && f.sortierung !== "relevance") {
+    felder.sortierung = f.sortierung;
+  }
+  return felder;
 }
 
 /** Titelzeile eines Treffers wie bei gespeicherten Entscheidungen. */
@@ -268,6 +318,7 @@ export const URTEIL_QUELLE_NAME: Record<UrteilQuelle, string> = {
   rii: "rechtsprechung-im-internet.de",
   bayern: "gesetze-bayern.de",
   neuris: "NeuRIS (Testphase)",
+  oldp: "Open Legal Data",
   manuell: "Eigene Datei",
 };
 
