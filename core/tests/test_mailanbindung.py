@@ -288,3 +288,19 @@ def test_kopf_mit_mime_und_em_client_datum():
                         "received_date": "2026-12-15T18:40:00+01:00"})
     assert k["betreff"] == "Grüße" and k["von"] == "René Staab <r@x.de>" and k["datum"].startswith("2026-12-15")
     assert anbindung.kopf({"zustell_datum_x": "2026-12-01"})["datum"] == "2026-12-01"
+
+
+def test_zeilenenden_der_mail_bleiben_ein_absatz(tmp_path):
+    """Unter Windows wurde aus \\r\\n beim Schreiben \\r\\r\\n; jede Zeile war dann ein eigener Absatz."""
+    from juracore.aktenverwaltung import kalender
+    from juracore.dokumente import lesen
+
+    md = anbindung.nachricht_als_text({"subject": "7/26 JW"}, "Termin übernehmen:\r\nam 18.12.2026 um\r\n10 Uhr.", [])
+    assert "\r" not in md
+    # So sah die Datei aus, die unter Windows im Textmodus geschrieben wurde:
+    datei = tmp_path / "mail.md"
+    datei.write_bytes("# 7/26 JW\r\n\r\nTermin übernehmen:\r\r\nam 18.12.2026 um\r\r\n10 Uhr.\r\n".encode())
+    abschnitte = [{"nr": a.nr, "seite": None, "text": a.text} for a in lesen.lies(datei).abschnitte]
+    assert [a["text"] for a in abschnitte] == ["7/26 JW", "Termin übernehmen: am 18.12.2026 um 10 Uhr."]
+    v = kalender.vorschlaege(abschnitte, "2026-12-15")
+    assert [(x["art"], x["datum"], x["uhrzeit"]) for x in v] == [("termin", "2026-12-18", "10:00")]

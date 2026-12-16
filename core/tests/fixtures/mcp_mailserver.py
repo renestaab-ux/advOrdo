@@ -55,7 +55,7 @@ MAILS = {
     "m1": {"id": "m1", "folder": "Inbox", "subject": "Ihr Zeichen 12/26 – Fristsetzung",
            "from": {"name": "Amtsgericht Augsburg", "email": "poststelle@ag-a.example"},
            "to": [{"email": "kanzlei@example.org"}], "date": "2026-12-01T09:30:00+01:00",
-           "body": "Sehr geehrte Damen und Herren,\n\ndie Klageerwiderung ist bis zum 15.01.2027 einzureichen.\n\nFolgenden Termin übernehmen: Besprechung am Freitag den 18.12.2026 um 10 Uhr.\n",
+           "body": "Sehr geehrte Damen und Herren,\n\ndie Klageerwiderung ist bis zum 15.01.2027 einzureichen.\r\n\r\nFolgenden Termin übernehmen:\r\nBesprechung am Freitag den 18.12.2026 um\r\n10 Uhr.\r\n",
            "attachments": [{"attachment_id": "a1", "name": "Verfuegung.txt"},
                            {"attachment_id": "a2", "name": "Bild.png"}]},
 }

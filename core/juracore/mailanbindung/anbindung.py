@@ -821,6 +821,8 @@ def _dateiname(text: str, endung: str = "") -> str:
 
 def nachricht_als_text(felder: dict, text: str, anhaenge: list[dict]) -> str:
     k = kopf(felder)
+    # Zeilenenden vereinheitlichen: \r\n aus der Mail würde sonst unter Windows zu \r\r\n und jede Zeile zum Absatz.
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
     zeilen = [f"# {k['betreff']}", ""]
     if k["von"]:
         zeilen.append(f"Von: {k['von']}  ")
@@ -862,7 +864,7 @@ def uebernehmen(pfad: Path, nachrichten: list[dict], importiere: Callable[..., d
                 ordner = Path(tmp) / f"m{i}"
                 ordner.mkdir()
                 datei = ordner / _dateiname(f"E-Mail {datum[:10]} {k['betreff']}".strip(), ".md")
-                datei.write_text(nachricht_als_text(felder, text, anhaenge), encoding="utf-8")
+                datei.write_text(nachricht_als_text(felder, text, anhaenge), encoding="utf-8", newline="\n")
                 if datum:
                     _zeitstempel(datei, datum)
                 r = importiere(datei, HERKUNFT)
