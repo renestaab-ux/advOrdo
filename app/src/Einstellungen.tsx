@@ -7,6 +7,7 @@ import Diagnose from "./Diagnose";
 import Nachrichten from "./Nachrichten";
 import Gerichtsverzeichnis, { GerichtssucheKarte } from "./Gerichtsverzeichnis";
 import Programme from "./Programme";
+import MailAnbindung from "./MailAnbindung";
 import Rechtsquellen from "./Rechtsquellen";
 import SchriftVorlagenEinstellungen from "./SchriftVorlagen";
 import SkillsEinstellungen from "./Skills";
@@ -65,6 +66,7 @@ export type EinstellungsReiter =
   | "extern"
   | "skills"
   | "programme"
+  | "email"
   | "diagnose"
   | "ueber";
 
@@ -82,6 +84,7 @@ const REITER: { id: EinstellungsReiter; titel: string }[] = [
   { id: "extern", titel: "Externe KI" },
   { id: "skills", titel: "Skills" },
   { id: "programme", titel: "Programme" },
+  { id: "email", titel: "E-Mail" },
   { id: "diagnose", titel: "Diagnose" },
   { id: "ueber", titel: "Über advOrdo" },
 ];
@@ -477,6 +480,8 @@ export default function Einstellungen({
     );
   } else if (reiter === "programme") {
     inhalt = <Programme />;
+  } else if (reiter === "email") {
+    inhalt = <MailAnbindung />;
   } else {
     inhalt = <Diagnose />;
   }

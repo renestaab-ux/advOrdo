@@ -43,6 +43,7 @@ BEFEHLE = {
     "skills.quelle_aktualisieren": "Skill-Quelle aktualisieren",
     "skills.quelle_paket": "Skills der Quelle auflisten",
     "skills.quelle_importieren": "Skills aus Quelle importieren",
+    "mail.uebernehmen": "E-Mails übernehmen",
 }
 
 _aktuell: contextvars.ContextVar[Auftrag | None] = contextvars.ContextVar("hintergrund_auftrag", default=None)

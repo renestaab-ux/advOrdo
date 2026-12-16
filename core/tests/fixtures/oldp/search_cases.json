@@ -1,0 +1,37 @@
+{
+  "total": 62,
+  "sort": "relevance",
+  "results": [
+    {
+      "id": 89303,
+      "slug": "ag-saarburg-2016-09-07-5a-c-19915",
+      "date": "2016-09-07",
+      "court": "AGSAARB",
+      "court_jurisdiction": "Ordentliche Gerichtsbarkeit",
+      "court_level_of_appeal": "Amtsgericht",
+      "decision_type": "Urteil",
+      "citing_cases_count": 0,
+      "snippets": [
+        "Im Kinderzimmer, Elternschlafzimmer, Flur und Badezimmer habe sich <em>Schimmel</em> gebildet.",
+        "Auflg., § 536 BGB, Rn. 389) Die Höhe der <em>Mietminderung</em> wird in der Regel mit Prozentsätzen der Bruttomiete berechnet.",
+        "kann im Hinblick auf den Umfang des vom Kläger zu verantwortenden <em>Schimmels</em> in den Fensterleibungen als mäßige Beeinträchtigung eingeordnet werden."
+      ],
+      "match_quality": "high",
+      "file_number": "5a C 199/15"
+    },
+    {
+      "id": 62763,
+      "slug": "bgh-2018-03-21-viii-zr-6817",
+      "date": "2018-03-21",
+      "court": "BGH",
+      "court_jurisdiction": "Ordentliche Gerichtsbarkeit",
+      "court_level_of_appeal": "Bundesgericht",
+      "decision_type": "Urteil",
+      "citing_cases_count": 59,
+      "snippets": [
+        "Tenor\n\n\n         \n            \n            \n               Auf die Revision der Klägerin wird das Urteil des Landgerichts Frankfurt am Main - 11. Zivilkammer - vom 14. Februar 2017 im Kostenpunkt und "
+      ],
+      "file_number": "VIII ZR 68/17"
+    }
+  ]
+}

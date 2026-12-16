@@ -13,7 +13,7 @@ from .dokumente import lesen, ocr
 from .gesetze import quelle, wissensbasis
 from .gesetze.zitate import finde_zitate
 from .ki import anbieter as ki_anbieter
-from .rechtsprechung import bayern, neuris, online, verzeichnis, volltext
+from .rechtsprechung import bayern, neuris, oldp, online, verzeichnis, volltext
 from .rechtsprechung.zitate import finde_urteilszitate
 
 
@@ -116,7 +116,8 @@ def main(argv: list[str] | None = None) -> int:
         ergebnis = [{"zitat": str(z)} | verzeichnis.pruefe(con, z) for z in gefunden]
         if a.online:
             for z, e in zip(gefunden, ergebnis, strict=True):
-                q = online.zustaendig(z.gericht, z.aktenzeichen, e["status"], {online.BAYERN, online.NEURIS})
+                q = online.zustaendig(z.gericht, z.aktenzeichen, e["status"],
+                                      {online.BAYERN, online.NEURIS, online.OLDP})
                 if q:
                     try:
                         treffer = online.SUCHE[q](z.aktenzeichen)
@@ -126,7 +127,7 @@ def main(argv: list[str] | None = None) -> int:
                     e.update(online.bewerte(q, z.gericht, z.aktenzeichen, z.datum, treffer))
         if a.volltext:
             leser = {"rii": (volltext.lade, lambda d, _e: volltext.lies(d)), "bayern": (bayern.lade, bayern.lies),
-                     "neuris": (neuris.lade, neuris.lies)}
+                     "neuris": (neuris.lade, neuris.lies), "oldp": (oldp.lade, oldp.lies)}
             for e in ergebnis:
                 if e["status"] == verzeichnis.BELEGT and e["entscheidung"] and e["entscheidung"].get("doknr"):
                     lade, lies = leser[e["entscheidung"].get("quelle", "rii")]

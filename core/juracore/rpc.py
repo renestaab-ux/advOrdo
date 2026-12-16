@@ -69,13 +69,18 @@ from .ki import vergleich as ki_vergleich
 from .ki import wissen as ki_wissen
 from .ki.analyse import Analyse
 from .ki.auftraege import Auftraege
+from .mailanbindung import anbindung as mail_anbindung
 from .rechner import basiszins
-from .rechtsprechung import online, recherche, verzeichnis
+from .rechtsprechung import oldp, online, recherche, verzeichnis
 from .schriftstuecke import kostennote
 from .schriftstuecke import vorlagen as schrift_vorlagen
 from .umgebungen import Umgebungen
 
 log = logging.getLogger("juracore.rpc")
+
+
+# Name des API-Tokens von Open Legal Data im Schlüsselbund (wie die Schlüssel der KI-Anbieter).
+OLDP_TOKEN = "oldp"
 
 
 class Kern:
@@ -101,10 +106,15 @@ class Kern:
         # Externe Programme gelten für das Gerät, nicht je Arbeitsumgebung.
         self.programme_datei = Path(db_pfad).parent / "programme.json"
         self.schluessel_datei = Path(db_pfad).parent / "ki-schluessel.json"
+        # E-Mail-Anbindung (MCP): gilt für das Gerät; in Tests mit einem Ersatzserver austauschbar.
+        self.mail_datei = Path(db_pfad).parent / mail_anbindung.DATEINAME
+        self.mail_fabrik = mail_anbindung.verbinden
         self.ki_fabrik = ki_anbieter.erzeuge_aktiv
         self.auftraege = Auftraege()
         self.basiszins_datei = Path(db_pfad).parent / "basiszins.json"
         self.quellen_datei = Path(db_pfad).parent / "rechtsprechung-quellen.json"
+        # Das API-Token für Open Legal Data liegt wie die API-Schlüssel der KI im Schlüsselbund (sonst in der Datei).
+        oldp.setze_token_quelle(lambda: ki_anbieter.lade_schluessel(self.schluessel_datei, OLDP_TOKEN))
         self.gerichtssuche_datei = Path(db_pfad).parent / justizadressen.EINSTELLUNGEN
         # Nachrichten-Feeds der Startseite gelten für das Gerät; geladen wird im Hintergrund.
         self.nachrichten = nachrichten.Nachrichten(
@@ -800,9 +810,29 @@ class Kern:
         return online.quellen(online.einstellungen(self.quellen_datei))
 
     def recherche_suche(self, quelle: str, felder: dict) -> dict:
-        neuris_an = online.einstellungen(self.quellen_datei)["neuris"]
+        e = online.einstellungen(self.quellen_datei)
         with netzprotokoll.anlass("Rechtsprechung online suchen"):
-            return self._recherche_ergebnis(lambda: self.recherche.suche(quelle, felder, neuris_an))
+            return self._recherche_ergebnis(lambda: self.recherche.suche(quelle, felder, e["neuris"], e["oldp"]))
+
+    def oldp_einstellungen(self) -> dict:
+        """Open Legal Data an oder aus und ob ein API-Token hinterlegt ist (das Token selbst nie)."""
+        return {"aktiv": online.einstellungen(self.quellen_datei)["oldp"],
+                "token": bool(ki_anbieter.lade_schluessel(self.schluessel_datei, OLDP_TOKEN))}
+
+    def oldp_einstellungen_setzen(self, aktiv: bool | None = None, token: str | None = None,
+                                  token_loeschen: bool = False) -> dict:
+        if aktiv is not None:
+            online.einstellungen_setzen(self.quellen_datei, oldp_an=bool(aktiv))
+        if token_loeschen:
+            ki_anbieter.speichere_schluessel(self.schluessel_datei, OLDP_TOKEN, None)
+        elif token and token.strip():
+            ki_anbieter.speichere_schluessel(self.schluessel_datei, OLDP_TOKEN, token.strip())
+        return self.oldp_einstellungen()
+
+    def oldp_kontingent(self) -> dict:
+        """Fragt bei Open Legal Data das verbleibende Kontingent ab (eine Anfrage)."""
+        with netzprotokoll.anlass("Kontingent bei Open Legal Data abfragen"):
+            return self._recherche_ergebnis(oldp.kontingent)
 
     def _recherche_ergebnis(self, f: Callable[[], Any]) -> Any:
         """Führt einen Abruf der Online-Recherche aus; Netzfehler werden zu einer verständlichen Meldung,
@@ -824,7 +854,8 @@ class Kern:
             return urteile.volltexte_laden(self.akten, self.con, akte_id, self.archiv, zitat=zitat)
 
     def online_pruefen(self, akte_id: int, neu: bool = False) -> dict:
-        """Prüft offene Zitate einer Akte bei gesetze-bayern.de bzw. NeuRIS; gesendet wird nur das Aktenzeichen."""
+        """Prüft offene Zitate einer Akte bei gesetze-bayern.de, NeuRIS bzw. Open Legal Data; gesendet wird nur das
+        Aktenzeichen."""
         aktiv = self._online_quellen()
         with netzprotokoll.anlass("Zitate der Akte online prüfen"):
             ergebnis = online.pruefe(self.con, akte.rechtsprechung(self.akten, self.con, akte_id, None, aktiv),

@@ -724,8 +724,8 @@ export function RechtsprechungAnsicht({
             Alle Volltexte laden ({ladbar})
           </button>
           <span className="fundort">
-            Belegte Entscheidungen aus der Quelle, die sie belegt hat (rechtsprechung-im-internet.de, gesetze-bayern.de
-            oder NeuRIS); danach prüft die App zitierte Randnummern. Gesendet wird nur die Nummer der Entscheidung.
+            Belegte Entscheidungen aus der Quelle, die sie belegt hat (rechtsprechung-im-internet.de, gesetze-bayern.de,
+            NeuRIS oder Open Legal Data); danach prüft die App zitierte Randnummern. Gesendet wird nur die Nummer der Entscheidung.
           </span>
         </div>
       )}
@@ -797,9 +797,9 @@ export function RechtsprechungAnsicht({
       <p className="grenze">
         Geprüft wird, ob es eine Entscheidung dieses Gerichts mit diesem Aktenzeichen und Datum gibt, nicht, ob sie die
         zitierte Aussage trägt; das zeigt die Gegenüberstellung oben. Bundesgerichte prüft die App gegen das Verzeichnis von rechtsprechung-im-internet.de (und auf
-        Wunsch bei NeuRIS), bayerische Gerichte online bei gesetze-bayern.de; dort stehen nur zur Veröffentlichung
-        bestimmte Entscheidungen. Andere Gerichte und der EuGH lassen sich als eigene Datei ergänzen, z. B. als
-        PDF-Ausdruck aus juris oder beck-online.
+        Wunsch bei NeuRIS), bayerische Gerichte online bei gesetze-bayern.de, alle übrigen Gerichte auf Wunsch bei Open
+        Legal Data; dort stehen nur zur Veröffentlichung bestimmte Entscheidungen. Was dort fehlt, und der EuGH lassen
+        sich als eigene Datei ergänzen, z. B. als PDF-Ausdruck aus juris oder beck-online.
       </p>
     </>
   );

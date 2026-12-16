@@ -6,7 +6,7 @@ aus juris oder beck-online. Die Datei wird wie ein Aktendokument unverändert un
 Prüfsumme abgelegt und gelesen; Randnummern werden als Fundstellen erkannt.
 
 Belegte Entscheidungen lädt ``volltexte_laden`` als öffentliche Rechtsquelle aus der Quelle, die
-sie belegt hat: rechtsprechung-im-internet.de, gesetze-bayern.de oder NeuRIS. Die geladene Datei
+sie belegt hat: rechtsprechung-im-internet.de, gesetze-bayern.de, NeuRIS oder Open Legal Data. Die geladene Datei
 wird unverändert im Roharchiv abgelegt und bleibt dort, auch wenn das Urteil aus der Akte entfernt
 wird.
 
@@ -31,7 +31,7 @@ import urllib.error
 from collections.abc import Callable
 from pathlib import Path
 
-from ..rechtsprechung import bayern, kopfdaten, neuris, verzeichnis
+from ..rechtsprechung import bayern, kopfdaten, neuris, oldp, verzeichnis
 from ..rechtsprechung import volltext as rii
 from ..rechtsprechung.zitate import az_kern, normalisiere_az
 from . import lesen
@@ -44,12 +44,14 @@ MANUELL = "manuell"
 RII = "rii"
 BAYERN = "bayern"
 NEURIS = "neuris"
+OLDP = "oldp"
 
 # Je Quelle: Leser (Daten, Treffer) → Volltext, Herkunft, Archivordner und Dateiendung.
 _QUELLEN = {
     RII: (lambda daten, _e: rii.lies(daten), rii.HERKUNFT, "volltexte", "zip"),
     BAYERN: (bayern.lies, bayern.HERKUNFT, "bayern", "zip"),
     NEURIS: (neuris.lies, neuris.HERKUNFT, "neuris", "html"),
+    OLDP: (oldp.lies, oldp.HERKUNFT, "oldp", "json"),
 }
 
 log = logging.getLogger("juracore.urteile")
@@ -175,7 +177,8 @@ def _doknr(entscheidung: dict | None) -> str | None:
 
 
 def _dateiname(quelle: str, doknr: str) -> str:
-    return {RII: f"jb-{doknr}.zip", BAYERN: f"{doknr}.zip", NEURIS: f"{doknr}.html"}[quelle]
+    return {RII: f"jb-{doknr}.zip", BAYERN: f"{doknr}.zip", NEURIS: f"{doknr}.html",
+            OLDP: f"oldp-{doknr}.json"}[quelle]
 
 
 def _speichere_volltext(
@@ -220,7 +223,7 @@ def volltexte_laden(
     die sie belegt hat. Mit ``zitat`` nur die Entscheidung zu diesem Zitat."""
     from .akte import rechtsprechung  # akte nutzt dieses Modul für die Zuordnung
 
-    lader_je_quelle = {RII: lader, BAYERN: bayern.lade, NEURIS: neuris.lade} | (lader_online or {})
+    lader_je_quelle = {RII: lader, BAYERN: bayern.lade, NEURIS: neuris.lade, OLDP: oldp.lade} | (lader_online or {})
     geladen, fehler = [], []
     for g in rechtsprechung(con, wissen, akte_id):
         doknr = _doknr(g["entscheidung"])

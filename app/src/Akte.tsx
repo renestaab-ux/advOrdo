@@ -26,6 +26,7 @@ import DokumentDetails, { DetailsGriff } from "./DokumentDetails";
 import DokumentExtern, { UebernahmeFrage } from "./DokumentExtern";
 import { dokumentPasst } from "./dokumentSuche";
 import { GegenueberstellungBereich } from "./Gegenueberstellung";
+import MailHolen, { mailBericht } from "./MailHolen";
 import { BelegAnsicht } from "./Gesetze";
 import { Bildlaufmarken, LesezeichenLeiste, OrdnerAnsicht, OrdnerAnsichtArt, useLesezeichen } from "./Lesezeichen";
 import { Rueckfrage } from "./Rueckfrage";
@@ -56,6 +57,8 @@ import {
   fundstelle,
   istDesktop,
   kern,
+  MailStand,
+  MailUebernahme,
   kernImHintergrund,
   kopieSchluessel,
   lesartText,
@@ -435,6 +438,25 @@ export default function Akte({
     await einlesen(pfade.map((pfad) => ({ pfad, name: pfad.split(/[\\/]/).pop() ?? pfad })));
   }
 
+  // E-Mail-Anbindung (Einstellungen → E-Mail): Knopf „+ E-Mail“ nur, wenn sie eingeschaltet ist.
+  const [mailAktiv, setMailAktiv] = useState(false);
+  const [mailOffen, setMailOffen] = useState(false);
+  useEffect(() => {
+    if (!istDesktop) return;
+    void kern<MailStand>("mail.einstellungen").then((m) => setMailAktiv(m.aktiv), () => setMailAktiv(false));
+  }, []);
+
+  async function mailFertig(ergebnisse: MailUebernahme[]) {
+    setMailOffen(false);
+    await ausfuehren("Lade Dokumente …", ladeDokumente);
+    onGeaendert();
+    const bericht = mailBericht(ergebnisse);
+    setMeldung(bericht.meldung);
+    setFehler(bericht.fehler);
+    const erste = ergebnisse.find((e) => e.dokument_id != null);
+    if (ergebnisse.length === 1 && erste?.dokument_id != null) await oeffneDokument(erste.dokument_id);
+  }
+
   async function ordnerHinzufuegen() {
     const gewaehlt = await open({ directory: true, title: "Ordner mit Unterordnern zur Akte hinzufügen" });
     if (typeof gewaehlt !== "string") return;
@@ -796,7 +818,7 @@ export default function Akte({
   }
 
   async function onlinePruefen() {
-    const e = await ausfuehren("Suche zitierte Entscheidungen bei gesetze-bayern.de bzw. NeuRIS …", () =>
+    const e = await ausfuehren("Suche zitierte Entscheidungen online (gesetze-bayern.de, NeuRIS, Open Legal Data) …", () =>
       kernImHintergrund<{ geprueft: { zitat: string; quelle: string; status: UrteilStatus }[]; fehler: { zitat: string; quelle: string; fehler: string }[] }>(
         "akten.online_pruefen",
         { akte_id: akteId },
@@ -955,6 +977,14 @@ export default function Akte({
           onSpeichern={ergaenzungSpeichern}
           onAbbrechen={() => setErgaenzung(null)}
           laeuft={!!laeuft}
+        />
+      )}
+      {mailOffen && (
+        <MailHolen
+          akteId={akteId}
+          suchvorschlag={akte.aktenzeichen ?? akte.name}
+          onFertig={mailFertig}
+          onSchliessen={() => setMailOffen(false)}
         />
       )}
       {ordnerFrage && (
@@ -1194,6 +1224,11 @@ export default function Akte({
           <button className="zweitrangig" onClick={ordnerHinzufuegen} disabled={!!laeuft} title="Liest auch alle Unterordner ein">
             + Ordner
           </button>
+          {mailAktiv && (
+            <button className="zweitrangig" onClick={() => setMailOffen(true)} disabled={!!laeuft} title="E-Mails samt Anhängen aus dem E-Mail-Programm übernehmen">
+              + E-Mail
+            </button>
+          )}
           {dokumente.length > 0 && (
             <button className="zweitrangig rechts" onClick={neuPruefen} disabled={!!laeuft} title="Nach dem Laden weiterer Gesetze sinnvoll">
               Zitate neu prüfen
