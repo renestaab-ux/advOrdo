@@ -316,4 +316,5 @@ def test_termin_ueber_zwei_abschnitte():
     v = kalender.vorschlaege(abschnitte, "2026-12-15")
     assert [(x["art"], x["datum"], x["uhrzeit"], x["fundstelle"]["abschnitt"]) for x in v] == \
         [("termin", "2026-12-18", "10:00", 3)]
+    assert v[0]["titel"] == "Besprechung"
     assert v[0]["fundstelle"]["text"].endswith("um 10 Uhr.")

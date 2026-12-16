@@ -473,7 +473,12 @@ def _titel_termin(kontext: str) -> str:
         return "Haupttermin"
     if "mündliche" in s and "verhandlung" in s:
         return "Mündliche Verhandlung"
-    return "Gerichtstermin"
+    for titel in ("Besprechung", "Telefonat", "Videokonferenz", "Mandantengespräch", "Ortstermin"):
+        if titel.casefold() in s:
+            return titel
+    if re.search(r"gericht|saal|sitzung|kammer|senat|\bverhandlung", s):
+        return "Gerichtstermin"
+    return "Termin"
 
 
 # Satzende: Punkt, danach ein Großbuchstabe; „Abs. 2“, „Nr. 3“ oder „S. 4“ enden keinen Satz.
