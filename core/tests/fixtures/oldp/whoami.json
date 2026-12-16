@@ -1,0 +1,20 @@
+{
+  "authenticated": false,
+  "user": null,
+  "auth_method": null,
+  "rate_limit": {
+    "tier": "anonymous",
+    "bucket": "ip",
+    "limit": 500,
+    "window_seconds": 3600,
+    "used": 12,
+    "remaining": 488,
+    "retry_after_seconds": null
+  },
+  "upgrade": {
+    "action": "sign_up",
+    "url": "https://de.openlegaldata.io/accounts/signup/",
+    "limit": "1000 requests/hour",
+    "message": "You are not signed in. Create a free account and connect with OAuth (MCP) or send an API token (REST API) to get your own budget of 1000 requests/hour."
+  }
+}

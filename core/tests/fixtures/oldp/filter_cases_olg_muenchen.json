@@ -1,0 +1,18 @@
+{
+  "total": 1,
+  "offset": 0,
+  "limit": 20,
+  "has_more": false,
+  "results": [
+    {
+      "id": 385305,
+      "slug": "olgmuen-2025-12-18-14-u-230025-e",
+      "file_number": "14 U 2300/25 e",
+      "date": "2025-12-18",
+      "court_name": "Oberlandesgericht München",
+      "court_slug": "olgmuen",
+      "type": "Urteil",
+      "ecli": ""
+    }
+  ]
+}

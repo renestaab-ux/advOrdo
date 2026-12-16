@@ -1,4 +1,5 @@
-"""Zitate online prüfen: bayerische Gerichte bei gesetze-bayern.de, Bundesgerichte zusätzlich bei NeuRIS.
+"""Zitate online prüfen: bayerische Gerichte bei gesetze-bayern.de, Bundesgerichte zusätzlich bei NeuRIS,
+alle übrigen Gerichte (Land-, Amts-, Fachgerichte anderer Länder) bei Open Legal Data.
 
 Das Verzeichnis von rechtsprechung-im-internet.de deckt nur die Bundesgerichte ab und wird als
 Ganzes geladen. Für die übrigen Quellen gibt es kein solches Verzeichnis; hier wird je Zitat live
@@ -27,18 +28,21 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
-from . import bayern, neuris, verzeichnis
+from . import bayern, neuris, oldp, verzeichnis
 from .zitate import az_kern
 
 log = logging.getLogger("juracore.online")
 
 BAYERN = "bayern"
 NEURIS = "neuris"
-TITEL = {BAYERN: "gesetze-bayern.de", NEURIS: "NeuRIS (Testphase)"}
+OLDP = "oldp"
+TITEL = {BAYERN: "gesetze-bayern.de", NEURIS: "NeuRIS (Testphase)", OLDP: oldp.TITEL}
+# Reihenfolge, in der gespeicherte Ergebnisse ein Zitat belegen.
+QUELLEN = (BAYERN, NEURIS, OLDP)
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS rechtsprechung_online (
-    quelle          TEXT NOT NULL,          -- bayern, neuris
+    quelle          TEXT NOT NULL,          -- bayern, neuris, oldp
     zitat           TEXT NOT NULL,          -- normalisiertes Zitat wie in urteilszitat.zitat
     status          TEXT NOT NULL,          -- belegt, abweichend, nicht_gefunden
     hinweis         TEXT,
@@ -56,23 +60,32 @@ _OFFEN = {verzeichnis.NICHT_GEFUNDEN, verzeichnis.ABWEICHEND, verzeichnis.KEIN_V
 
 
 def einstellungen(datei: Path) -> dict:
-    """Welche Online-Quellen genutzt werden. NeuRIS ist in der Testphase und deshalb zunächst aus."""
+    """Welche Online-Quellen genutzt werden. NeuRIS ist in der Testphase und deshalb zunächst aus; Open Legal Data
+    ist ebenfalls zunächst aus, weil Suchbegriffe an einen privaten Verein gehen (ehrenamtlich betrieben)."""
     try:
         gespeichert = json.loads(Path(datei).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         gespeichert = {}
-    return {"neuris": bool(gespeichert.get("neuris", False))}
+    if not isinstance(gespeichert, dict):
+        gespeichert = {}
+    return {"neuris": bool(gespeichert.get("neuris", False)), "oldp": bool(gespeichert.get("oldp", False))}
 
 
-def einstellungen_setzen(datei: Path, neuris: bool) -> dict:
+def einstellungen_setzen(datei: Path, neuris: bool | None = None, oldp_an: bool | None = None) -> dict:
+    """Schaltet einzelne Quellen; ``None`` lässt die Einstellung, wie sie ist."""
     datei = Path(datei)
+    e = einstellungen(datei)
+    if neuris is not None:
+        e["neuris"] = bool(neuris)
+    if oldp_an is not None:
+        e["oldp"] = bool(oldp_an)
     datei.parent.mkdir(parents=True, exist_ok=True)
-    datei.write_text(json.dumps({"neuris": bool(neuris)}, ensure_ascii=False, indent=2), encoding="utf-8")
+    datei.write_text(json.dumps(e, ensure_ascii=False, indent=2), encoding="utf-8")
     return einstellungen(datei)
 
 
 def quellen(e: dict) -> set[str]:
-    return {BAYERN} | ({NEURIS} if e.get("neuris") else set())
+    return {BAYERN} | ({NEURIS} if e.get("neuris") else set()) | ({OLDP} if e.get("oldp") else set())
 
 
 # --- Zwischenspeicher ------------------------------------------------------------------------------
@@ -112,8 +125,11 @@ def zustaendig(gericht: str, aktenzeichen: str | None, status: str, aktiv: set[s
         return None
     if BAYERN in aktiv and bayern.ist_bayerisch(gericht):
         return BAYERN
-    if NEURIS in aktiv and gericht.split()[0] in verzeichnis.BUNDESGERICHTE:
+    bund = bool(gericht.split()) and gericht.split()[0] in verzeichnis.BUNDESGERICHTE
+    if NEURIS in aktiv and bund:
         return NEURIS
+    if OLDP in aktiv:  # alle übrigen Gerichte; Bundesgerichte, wenn NeuRIS aus ist
+        return OLDP
     return None
 
 
@@ -151,15 +167,15 @@ def ergaenze(con: sqlite3.Connection, zitat: str, beleg: dict) -> dict:
     if beleg["status"] == verzeichnis.BELEGT:
         return beleg
     online = ergebnisse(con, zitat)
-    for quelle in (BAYERN, NEURIS):
+    for quelle in QUELLEN:
         e = online.get(quelle)
         if e and e["status"] == verzeichnis.BELEGT:
             return beleg | {"status": e["status"], "hinweis": e["hinweis"], "entscheidung": e["entscheidung"]}
-    for quelle in (BAYERN, NEURIS):
+    for quelle in QUELLEN:
         e = online.get(quelle)
         if e and e["status"] == verzeichnis.ABWEICHEND:
             return beleg | {"status": e["status"], "hinweis": e["hinweis"], "entscheidung": e["entscheidung"]}
-    zusatz = [e["hinweis"] for q in (BAYERN, NEURIS) if (e := online.get(q))]
+    zusatz = [e["hinweis"] for q in QUELLEN if (e := online.get(q))]
     if zusatz:
         return beleg | {"hinweis": " ".join(filter(None, [beleg["hinweis"], *zusatz]))}
     return beleg
@@ -209,6 +225,9 @@ def bewerte(quelle: str, gericht: str, aktenzeichen: str, datum: str | None, tre
                 "hinweis": f"Das Aktenzeichen gehört laut {titel} zu {beschreibung(gleiche[0])}."}
     if quelle == BAYERN:
         hinweis = (f"Bei {titel} nicht gefunden; dort stehen nur zur Veröffentlichung bestimmte Entscheidungen.")
+    elif quelle == OLDP:
+        hinweis = (f"Bei {titel} nicht gefunden; dort steht nur ein Teil der veröffentlichten Entscheidungen, "
+                   "gesucht wird nach genau diesem Aktenzeichen.")
     else:
         hinweis = f"Auch bei {titel} nicht gefunden."
     return {"status": verzeichnis.NICHT_GEFUNDEN, "hinweis": hinweis, "entscheidung": None}
@@ -222,7 +241,11 @@ def _neuris_suche(aktenzeichen: str) -> list[dict]:
     return neuris.suche(aktenzeichen)[0]
 
 
-SUCHE: dict[str, Callable[[str], list[dict]]] = {BAYERN: _bayern_suche, NEURIS: _neuris_suche}
+def _oldp_suche(aktenzeichen: str) -> list[dict]:
+    return oldp.suche_aktenzeichen(aktenzeichen, limit=20)[0]
+
+
+SUCHE: dict[str, Callable[[str], list[dict]]] = {BAYERN: _bayern_suche, NEURIS: _neuris_suche, OLDP: _oldp_suche}
 
 
 def pruefe(

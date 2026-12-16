@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
 import {
   EigeneUrteile,
+  OldpEinstellungen,
+  OldpKontingent,
   RechtsprechungQuellen,
   RechtsprechungStand,
   UrteilQuelle,
   istDesktop,
   kern,
   kernImHintergrund,
+  oldpKontingentText,
   rechtsprechungUmfang,
   zeitpunkt,
 } from "./kern";
@@ -19,6 +22,9 @@ export default function Rechtsquellen({ onAkte }: { onAkte: () => void }) {
   const [stand, setStand] = useState<RechtsprechungStand | null>(null);
   const [eigene, setEigene] = useState<EigeneUrteile | null>(null);
   const [quellen, setQuellen] = useState<RechtsprechungQuellen | null>(null);
+  const [oldp, setOldp] = useState<OldpEinstellungen | null>(null);
+  const [token, setToken] = useState("");
+  const [kontingent, setKontingent] = useState<string | null>(null);
   const [laeuft, setLaeuft] = useState<string | null>(null);
   const [fehler, setFehler] = useState<string | null>(null);
 
@@ -41,6 +47,7 @@ export default function Rechtsquellen({ onAkte }: { onAkte: () => void }) {
       setStand(await kern<RechtsprechungStand | null>("rechtsprechung.stand"));
       setEigene(await kern<EigeneUrteile>("rechtsprechung.eigene"));
       setQuellen(await kern<RechtsprechungQuellen>("rechtsprechung.quellen"));
+      setOldp(await kern<OldpEinstellungen>("rechtsprechung.oldp"));
     });
   }, [ausfuehren]);
 
@@ -53,6 +60,21 @@ export default function Rechtsquellen({ onAkte }: { onAkte: () => void }) {
   async function neurisSchalten(an: boolean) {
     await ausfuehren("Speichere …", async () => {
       setQuellen(await kern<RechtsprechungQuellen>("rechtsprechung.quellen_setzen", { neuris: an }));
+    });
+  }
+
+  async function oldpSetzen(werte: { aktiv?: boolean; token?: string; token_loeschen?: boolean }) {
+    await ausfuehren("Speichere …", async () => {
+      setOldp(await kern<OldpEinstellungen>("rechtsprechung.oldp_setzen", werte));
+      setQuellen(await kern<RechtsprechungQuellen>("rechtsprechung.quellen"));
+      setToken("");
+      setKontingent(null);
+    });
+  }
+
+  async function kontingentAbfragen() {
+    await ausfuehren("Frage Open Legal Data nach dem Kontingent …", async () => {
+      setKontingent(oldpKontingentText(await kern<OldpKontingent>("rechtsprechung.oldp_kontingent")));
     });
   }
 
@@ -142,6 +164,75 @@ export default function Rechtsquellen({ onAkte }: { onAkte: () => void }) {
           </p>
         )}
         <p className="grenze">Testbetrieb, ohne Gewähr: Die Schnittstelle kann sich ändern oder zeitweise fehlen.</p>
+      </section>
+
+      <section className="karte">
+        <h2>Open Legal Data</h2>
+        <p className="fundort">
+          openlegaldata.io · über 430.000 Entscheidungen aller Gerichte und Instanzen, auch Land- und Amtsgerichte ·
+          angebunden über die MCP-Schnittstelle
+        </p>
+        <label className="schalter">
+          <input
+            type="checkbox"
+            checked={!!oldp?.aktiv}
+            disabled={!oldp || !!laeuft}
+            onChange={(e) => oldpSetzen({ aktiv: e.target.checked })}
+          />{" "}
+          Open Legal Data nutzen
+        </label>
+        <p>
+          Prüft auf „Online prüfen“ in der Akte die Zitate aller Gerichte, für die es sonst keine Quelle gibt (z. B. LG
+          Hamburg, AG Köln, OLG Hamm, Fachgerichte), und Zitate der Bundesgerichte, solange NeuRIS aus ist. Gesendet wird
+          nur das Aktenzeichen. Im Bereich „Rechtsprechung“ kommt unter „Online suchen“ eine eigene Suchmaske mit Gericht,
+          Aktenzeichen, Volltext, Norm und Zeitraum hinzu.
+        </p>
+        {anzahl("oldp") > 0 && (
+          <p>
+            {anzahl("oldp")} {anzahl("oldp") === 1 ? "Volltext" : "Volltexte"} geladen und in der Sammlung („Rechtsprechung“).
+          </p>
+        )}
+        <h3>API-Token (freiwillig)</h3>
+        <p>
+          {oldp?.token
+            ? "Ein API-Token ist hinterlegt (im Schlüsselbund des Systems). Es gilt ein eigenes Kontingent von 1.000 Anfragen je Stunde."
+            : "Ohne Konto erlaubt Open Legal Data 500 Anfragen je Stunde und IP-Adresse. Mit einem kostenlosen Konto und API-Token (de.openlegaldata.io → Konto → API) sind es 1.000 je Stunde."}
+        </p>
+        <label>
+          API-Token
+          <input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder={oldp?.token ? "hinterlegt; neu eingeben zum Ersetzen" : "bei Open Legal Data erzeugen und hier einfügen"}
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            disabled={!oldp || !!laeuft}
+          />
+        </label>
+        <div className="aktionen">
+          <button className="zweitrangig" onClick={() => oldpSetzen({ token })} disabled={!token.trim() || !!laeuft}>
+            Token speichern
+          </button>
+          {oldp?.token && (
+            <button className="zweitrangig" onClick={() => oldpSetzen({ token_loeschen: true })} disabled={!!laeuft}>
+              Token entfernen
+            </button>
+          )}
+          {oldp?.aktiv && (
+            <button className="zweitrangig" onClick={kontingentAbfragen} disabled={!!laeuft}>
+              Kontingent abfragen
+            </button>
+          )}
+        </div>
+        {kontingent && <p role="status">{kontingent}</p>}
+        <p className="grenze">
+          Open Legal Data betreibt ein gemeinnütziger Verein (Digital Commons Law Clinic e. V., Berlin) ehrenamtlich;
+          Suchbegriffe und Aktenzeichen gehen dorthin. Die Datenbank steht unter der Open Database License (ODbL) 1.0,
+          Entscheidungen sind amtliche Werke (§ 5 UrhG). Richtigkeit und Vollständigkeit ohne Gewähr; fehlt eine
+          Entscheidung, heißt das nicht, dass es sie nicht gibt. Bei vielen Entscheidungen fehlen im Text die
+          Randnummern. Abgerufen werden nur einzelne Entscheidungen, nie der ganze Bestand.
+        </p>
       </section>
 
       <section className="karte">

@@ -1,0 +1,17 @@
+{
+  "total": 1,
+  "results": [
+    {
+      "id": 277,
+      "name": "Oberlandesgericht München",
+      "slug": "olgmuen",
+      "code": "OLGMUEN",
+      "court_type": "OLG",
+      "state": "Bayern",
+      "city": null,
+      "jurisdiction": null,
+      "level_of_appeal": "Oberlandesgericht",
+      "case_count": 1586
+    }
+  ]
+}

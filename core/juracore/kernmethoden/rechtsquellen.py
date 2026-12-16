@@ -35,7 +35,11 @@ def methoden(k: Kern) -> dict[str, Callable[..., Any]]:
         "gesetze.schreibweise_setzen": lambda von, nach: _schreibweise_setzen(k, von, nach),
         "gesetze.schreibweise_loeschen": lambda von: _schreibweise_loeschen(k, von),
         "rechtsprechung.quellen": lambda: online.einstellungen(k.quellen_datei),
-        "rechtsprechung.quellen_setzen": lambda neuris: online.einstellungen_setzen(k.quellen_datei, neuris),
+        "rechtsprechung.quellen_setzen": lambda neuris=None, oldp=None: online.einstellungen_setzen(
+                k.quellen_datei, neuris, oldp),
+        "rechtsprechung.oldp": k.oldp_einstellungen,
+        "rechtsprechung.oldp_setzen": k.oldp_einstellungen_setzen,
+        "rechtsprechung.oldp_kontingent": k.oldp_kontingent,
         "rechtsprechung.eigene": lambda: urteile.uebersicht(k.akten),
         "rechtsprechung.sammlung": lambda: urteile.sammlung(k.akten),
         "rechtsprechung.suche": lambda suchtext, akte_id=None: urteile.suche(k.akten, suchtext, akte_id),

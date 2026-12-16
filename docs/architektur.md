@@ -230,6 +230,10 @@ Volltext `GET /Content/Zip/<doknr>` (XML mit `metadaten`/`textdaten`, Randnummer
 `RECHTSPRECHUNG/bayern/`. NeuRIS: `GET /v1/case-law?fileNumber=…` (JSON-LD, `member[].item`), Volltext
 `GET /v1/case-law/<documentNumber>.html` (`section#…`, `dl.border-number`), Archiv `RECHTSPRECHUNG/neuris/`. Beide
 Formate sind der Funktionsbeschreibung von JuraBox Lite entnommen und müssen an echten Dateien bestätigt werden.
+Open Legal Data (`oldp`, eingeschaltet über `rechtsprechung.quellen_setzen(oldp=…)` bzw. `rechtsprechung.oldp_setzen`)
+ist zuständig für alle übrigen Gerichte und für Bundesgerichte, wenn NeuRIS aus ist; angebunden über den MCP-Server
+(`POST /mcp`, JSON-RPC `tools/call` ohne Sitzung): `filter_cases(file_number=…)`, Volltext `get_case(case_id)` als
+JSON mit Klartext, Archiv `RECHTSPRECHUNG/oldp/`. Einzelheiten und Stolperfallen: `docs/Open-Legal-Data.md`.
 
 ## Toolbox
 

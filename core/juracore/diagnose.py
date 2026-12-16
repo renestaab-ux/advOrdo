@@ -26,7 +26,7 @@ from . import __version__, gerichte, programme, verschluesselung, zertifikate
 from .dokumente import ocr
 from .gesetze import quelle
 from .ki import anbieter as ki_anbieter
-from .rechtsprechung import bayern, neuris, online, verzeichnis
+from .rechtsprechung import bayern, neuris, oldp, online, verzeichnis
 
 USER_AGENT = "advOrdo/0.1 (Diagnose; advordo@staab.legal)"
 NETZ_TIMEOUT = 10
@@ -296,6 +296,31 @@ def _neuris(k: Any) -> dict:
     return _quelle("NeuRIS", neuris.BASIS + "/rechtsprechung?size=1", "Bundesgerichte, die im Verzeichnis fehlen")(k)
 
 
+def _oldp(k: Any) -> dict:
+    """Open Legal Data über MCP: ``whoami`` zeigt zugleich, ob das Token gilt und wie viel Kontingent bleibt."""
+    if not online.einstellungen(k.quellen_datei)["oldp"]:
+        return _ergebnis("aus", "Open Legal Data ist ausgeschaltet (Einstellungen → Rechtsquellen).")
+    wofuer = "Benötigt für: Rechtsprechung aller Gerichte (Online prüfen, Online suchen)"
+    beginn = time.monotonic()
+    try:
+        r = oldp.kontingent(oeffnen=k.diagnose_oeffnen)
+    except oldp.OldpFehler as fehler:
+        return _ergebnis("fehler", str(fehler), [oldp.MCP_ADRESSE, wofuer])
+    except (urllib.error.URLError, OSError, ValueError) as fehler:
+        meldung, hilfe = netzfehler(fehler, oldp.MCP_ADRESSE)
+        return _ergebnis("fehler", meldung, [oldp.MCP_ADRESSE, wofuer], hilfe)
+    dauer = time.monotonic() - beginn
+    stunden = (r["fenster_sekunden"] or 3600) / 3600
+    fenster = "Stunde" if stunden == 1 else f"{stunden:g} Stunden"
+    zugang = "mit API-Token" if r["angemeldet"] else "ohne Konto (Grenze je IP-Adresse)"
+    details = [oldp.MCP_ADRESSE, f"Antwort in {dauer:.1f} s", f"Zugang: {zugang}",
+               f"Frei: {r['frei']} von {r['grenze']} Anfragen je {fenster}", wofuer]
+    if r["frei"] == 0:
+        return _ergebnis("warnung", "Open Legal Data ist erreichbar, das Kontingent ist aber erschöpft.", details,
+                         "Später erneut versuchen oder ein kostenloses API-Token hinterlegen.")
+    return _ergebnis("ok", "Open Legal Data ist erreichbar.", details)
+
+
 PRUEFUNGEN: list[tuple[str, str, str, Callable[[Any], dict]]] = [
     ("kern", "programm", "Kern und Datenordner", _kern),
     ("datenbanken", "programm", "Datenbanken", _datenbanken),
@@ -314,6 +339,7 @@ PRUEFUNGEN: list[tuple[str, str, str, Callable[[Any], dict]]] = [
     ("bayern", "netz", "Gesetze Bayern (Rechtsprechung)",
      _quelle("gesetze-bayern.de", bayern.BASIS + "/", "Entscheidungen bayerischer Gerichte")),
     ("neuris", "netz", "NeuRIS (Testphase)", _neuris),
+    ("oldp", "netz", "Open Legal Data (MCP)", _oldp),
     ("xrepository", "netz", "XRepository (Gerichtsverzeichnis)",
      _quelle("XRepository", gerichte.VERSION_URL, "Gerichtsverzeichnis (XJustiz-Codeliste GDS.Gerichte)")),
 ]
