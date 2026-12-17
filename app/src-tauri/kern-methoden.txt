@@ -192,6 +192,17 @@ netz.einstellungen_setzen
 netz.exportieren
 netz.protokoll
 ocr.status
+posteingang.ablehnen
+posteingang.abrufen
+posteingang.ansehen
+posteingang.einstellungen
+posteingang.einstellungen_setzen
+posteingang.eintrag
+posteingang.liste
+posteingang.mail_ordner
+posteingang.zahlen
+posteingang.zuordnen
+posteingang.zuruecknehmen
 programme.einstellungen
 programme.setzen
 rechner.basiszins

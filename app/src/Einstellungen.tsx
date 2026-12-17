@@ -8,6 +8,7 @@ import Nachrichten from "./Nachrichten";
 import Gerichtsverzeichnis, { GerichtssucheKarte } from "./Gerichtsverzeichnis";
 import Programme from "./Programme";
 import MailAnbindung from "./MailAnbindung";
+import PosteingangEinstellungen from "./PosteingangEinstellungen";
 import Rechtsquellen from "./Rechtsquellen";
 import SchriftVorlagenEinstellungen from "./SchriftVorlagen";
 import SkillsEinstellungen from "./Skills";
@@ -67,6 +68,7 @@ export type EinstellungsReiter =
   | "skills"
   | "programme"
   | "email"
+  | "posteingang"
   | "diagnose"
   | "ueber";
 
@@ -85,6 +87,7 @@ const REITER: { id: EinstellungsReiter; titel: string }[] = [
   { id: "skills", titel: "Skills" },
   { id: "programme", titel: "Programme" },
   { id: "email", titel: "E-Mail" },
+  { id: "posteingang", titel: "Posteingang" },
   { id: "diagnose", titel: "Diagnose" },
   { id: "ueber", titel: "Über advOrdo" },
 ];
@@ -482,6 +485,8 @@ export default function Einstellungen({
     inhalt = <Programme />;
   } else if (reiter === "email") {
     inhalt = <MailAnbindung />;
+  } else if (reiter === "posteingang") {
+    inhalt = <PosteingangEinstellungen onEmail={() => onReiter("email")} />;
   } else {
     inhalt = <Diagnose />;
   }

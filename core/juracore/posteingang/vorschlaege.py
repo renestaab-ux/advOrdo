@@ -38,6 +38,7 @@ GEWICHT = {
     "email": 50,
     "name_haupt": 40,  # Mandant, Gegner
     "name": 20,
+    "nachname": 15,  # nur der Nachname einer Person (Mandant, Gegner): ein schwacher Hinweis
 }
 
 
@@ -111,7 +112,7 @@ def _akten_daten(con: sqlite3.Connection) -> list[dict]:
         if a := akten.get(z["akte_id"]):
             a["az"].append({"wert": z["aktenzeichen"], "art": "gericht_az", "wer": z["gericht"] or "Gericht"})
     for z in con.execute(
-            """SELECT b.akte_id, b.rolle, b.aktenzeichen, t.name, t.daten FROM akte_beteiligung b
+            """SELECT b.akte_id, b.rolle, b.aktenzeichen, t.name, t.art, t.daten FROM akte_beteiligung b
                JOIN beteiligter t ON t.id = b.beteiligter_id"""):
         a = akten.get(z["akte_id"])
         if a is None:
@@ -120,13 +121,15 @@ def _akten_daten(con: sqlite3.Connection) -> list[dict]:
         if z["aktenzeichen"]:
             art = "gericht_az" if z["rolle"] == "gericht" else "beteiligter_az"
             a["az"].append({"wert": z["aktenzeichen"], "art": art, "wer": f"{rolle} {z['name']}"})
-        if z["rolle"] != "gericht":
-            a["namen"].append({"name": z["name"], "rolle": rolle,
-                               "haupt": z["rolle"] in ("mandant", "gegner")})
         try:
-            mail = (json.loads(z["daten"] or "{}") or {}).get("email") or ""
+            daten = json.loads(z["daten"] or "{}") or {}
         except ValueError:
-            mail = ""
+            daten = {}
+        if z["rolle"] != "gericht":
+            nachname = str(daten.get("nachname") or "").strip() if z["art"] == "person" else ""
+            a["namen"].append({"name": z["name"], "rolle": rolle, "haupt": z["rolle"] in ("mandant", "gegner"),
+                               "nachname": nachname if len(nachname) >= 4 and nachname != z["name"] else ""})
+        mail = daten.get("email") or ""
         for adresse in _ADRESSE.findall(str(mail)):
             a["adressen"].append({"adresse": adresse.lower(), "wer": f"{rolle} {z['name']}"})
     return list(akten.values())
@@ -163,6 +166,11 @@ def akten(con: sqlite3.Connection, e: dict, anzahl: int = 5) -> list[dict]:
                     gruende.append({"art": "name", "punkte": GEWICHT["name_haupt" if b["haupt"] else "name"],
                                     "text": f"{b['rolle']}: {b['name']}", "fundstelle": f[0]})
                     break
+            else:
+                muster = re.compile(rf"(?<!\w){re.escape(b['nachname'])}(?!\w)") if b["nachname"] else None
+                if b["haupt"] and muster and (f := _suche(muster, quellen)):
+                    gruende.append({"art": "name", "punkte": GEWICHT["nachname"],
+                                    "text": f"Nachname von {b['rolle']} {b['name']}", "fundstelle": f[0]})
         for ad in a["adressen"]:
             if ad["adresse"] in absender:
                 gruende.append({"art": "email", "punkte": GEWICHT["email"],

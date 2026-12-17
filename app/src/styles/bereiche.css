@@ -401,3 +401,64 @@ td.zahl, th.zahl { text-align: right; white-space: nowrap; }
 .mail-holen .mail-suche input { flex: 1; min-width: 0; }
 .mail-holen .mail-treffer { max-height: 50vh; overflow: auto; }
 .mail-holen td.vorschau { color: var(--text-leise); font-size: 12px; }
+
+/* Posteingang: Vorschau auf der Startseite und Kontrollfenster (Posteingang.tsx) */
+.kacheln .kachel-posteingang { grid-column: 1 / -1; }
+.posteingang-zahl { margin-left: 10px; font-size: 12px; font-weight: 600; padding: 1px 9px; border-radius: 999px; background: var(--akzent); color: var(--knopf-text); vertical-align: middle; }
+.posteingang { display: flex; flex-direction: column; gap: 10px; }
+.posteingang-kopf { display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+.posteingang-kopf h1 { margin: 2px 0 0; }
+.posteingang-kopf > div:first-child { flex: 1; }
+.posteingang-kopf-aktionen { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.posteingang-meldung { margin: 0; }
+.posteingang-reiter { display: flex; gap: 6px; flex-wrap: wrap; margin: 4px 0; }
+.posteingang-reiter button { background: none; color: var(--text); border: 1px solid var(--linie); font-weight: 400; }
+.posteingang-reiter button.aktiv { background: var(--flaeche); border-color: var(--akzent); color: var(--akzent); font-weight: 600; }
+.posteingang-reiter.klein button { font-size: 12px; padding: 3px 10px; }
+.posteingang-rahmen { display: grid; grid-template-columns: minmax(220px, 300px) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1000px) { .posteingang-rahmen { grid-template-columns: 1fr; } }
+.posteingang-liste { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 220px); overflow: auto; }
+.posteingang-eintrag { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; width: 100%; text-align: left; background: var(--flaeche); color: var(--text); border: 1px solid var(--linie); border-radius: 8px; padding: 8px 10px; font-weight: 400; }
+.posteingang-eintrag strong { overflow-wrap: anywhere; }
+.posteingang-eintrag .leise { font-size: 12px; }
+.posteingang-eintrag.aktiv { border-color: var(--akzent); box-shadow: inset 3px 0 0 var(--akzent); }
+.posteingang-chip { font-size: 11px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--linie); color: var(--text-leise); }
+.posteingang-chip.hoch { border-color: color-mix(in srgb, var(--gut) 60%, transparent); color: var(--gut); }
+.posteingang-chip.mittel { border-color: color-mix(in srgb, var(--akzent) 50%, transparent); color: var(--akzent); }
+.posteingang-chip.gering { border-color: color-mix(in srgb, var(--warnung) 50%, transparent); color: var(--warnung); }
+.posteingang-kontrolle { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(300px, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 1300px) { .posteingang-kontrolle { grid-template-columns: 1fr; } }
+.posteingang-vorschau, .posteingang-zuordnung { background: var(--flaeche); border: 1px solid var(--linie); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+.posteingang-vorschau h2, .posteingang-zuordnung h2 { font-size: 16px; margin: 0 0 6px; overflow-wrap: anywhere; }
+.posteingang-zuordnung h2 { margin-top: 14px; }
+.posteingang-zuordnung > h2:first-child, .posteingang-abschnitt-kopf h2 { margin-top: 0; }
+.posteingang-abschnitt-kopf { display: flex; align-items: baseline; gap: 10px; }
+.posteingang-abschnitt-kopf .zitate-schalter { margin-left: auto; }
+.posteingang-datei-kopf { display: flex; align-items: baseline; gap: 10px; margin: 6px 0; }
+.posteingang-datei-kopf .link { margin-left: auto; }
+.posteingang-text { max-height: calc(100vh - 340px); min-height: 160px; overflow: auto; border: 1px solid var(--linie); border-radius: 6px; padding: 8px 12px; background: var(--hintergrund); font-size: 13px; line-height: 1.5; }
+.posteingang-text p { margin: 0 0 8px; white-space: pre-wrap; }
+.posteingang-text p.markiert { background: color-mix(in srgb, var(--akzent) 14%, transparent); outline: 2px solid color-mix(in srgb, var(--akzent) 40%, transparent); border-radius: 3px; }
+.posteingang-akten, .posteingang-fristen, .posteingang-gruende { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.posteingang-akten > li { border: 1px solid var(--linie); border-radius: 8px; padding: 8px 10px; }
+.posteingang-akten > li.gewaehlt { border-color: var(--akzent); }
+.posteingang-gruende { margin: 4px 0 0 24px; gap: 3px; font-size: 13px; }
+.posteingang-fund { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; }
+.posteingang-fund .ausschnitt { display: block; width: 100%; font-size: 12px; color: var(--text-leise); font-style: italic; }
+.posteingang-andere { display: flex; flex-direction: column; gap: 4px; margin: 10px 0 4px; font-size: 13px; }
+.posteingang-dateien { border: 1px solid var(--linie); border-radius: 8px; margin: 10px 0 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.posteingang-erkannt { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0 0 10px; font-size: 13px; }
+.posteingang-erkannt > div { display: contents; }
+.posteingang-erkannt dt { color: var(--text-leise); }
+.posteingang-erkannt dd { margin: 0; }
+.posteingang-fristen li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; border-top: 1px solid var(--linie); padding-top: 6px; }
+.posteingang-frist-titel { flex: 1 1 160px; min-width: 0; }
+.posteingang-fristen .hinweis { width: 100%; }
+.posteingang-verfahren { display: block; margin-top: 10px; font-size: 13px; }
+.posteingang-aktionen { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--linie); }
+.posteingang-ablehnen { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.posteingang-ordner { list-style: none; padding: 0; margin: 0 0 10px; display: flex; flex-direction: column; gap: 12px; }
+.posteingang-ordner li { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; border: 1px solid var(--linie); border-radius: 8px; padding: 10px 12px; }
+.posteingang-pfad { font-size: 12px; overflow-wrap: anywhere; }
+.posteingang-einstellungen .karte > label:not(.schalter), .posteingang-ordner label:not(.schalter) { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; margin-bottom: 8px; }
+.posteingang-einstellungen select, .posteingang-ordner input:not([type="checkbox"]) { min-width: 260px; }

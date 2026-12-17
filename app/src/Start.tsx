@@ -1,11 +1,18 @@
 import { useEffect, useRef, useState } from "react";
 import Zeichen, { FristZeichen, SymbolName } from "./Symbole";
+import { usePosteingangStand } from "./posteingangAbruf";
 import {
   Akte,
   EigeneKurzstand,
   KalenderEintrag,
   KiModus,
   Marke,
+  PosteingangEinstellungen,
+  PosteingangEintrag,
+  SICHERHEIT_TEXT,
+  herkunftText,
+  mailDatum,
+  posteingangEingerichtet,
   logoGrundKlasse,
   NachrichtenListe,
   abstandText,
@@ -35,9 +42,13 @@ export default function Start({
   umgebung,
   marke,
   onNachrichten,
+  onPosteingang,
+  onPosteingangEinrichten,
 }: {
   onWahl: (ziel: StartZiel) => void;
   onNachrichten: () => void;
+  onPosteingang: () => void;
+  onPosteingangEinrichten: () => void;
   onAkte: (akteId: number, reiter?: "fristen") => void;
   modus: KiModus | null;
   umgebung: string | null;
@@ -134,6 +145,8 @@ export default function Start({
                 Kalender öffnen
               </button>
             </section>
+
+            <StartPosteingang onOeffnen={onPosteingang} onEinrichten={onPosteingangEinrichten} />
 
             <StartNachrichten onVerwalten={onNachrichten} />
           </div>
@@ -261,6 +274,75 @@ function StartNachrichten({ onVerwalten }: { onVerwalten: () => void }) {
           Feeds verwalten
         </button>
       </div>
+    </section>
+  );
+}
+
+/** Vorschau des Posteingangs: Zahl und die neuesten Eingänge mit der vorgeschlagenen Akte. */
+function StartPosteingang({ onOeffnen, onEinrichten }: { onOeffnen: () => void; onEinrichten: () => void }) {
+  const stand = usePosteingangStand();
+  const [einstellungen, setEinstellungen] = useState<PosteingangEinstellungen | null>(null);
+  const [neu, setNeu] = useState<PosteingangEintrag[] | null>(null);
+  useEffect(() => {
+    if (!istDesktop) return;
+    void kern<PosteingangEinstellungen>("posteingang.einstellungen").then(setEinstellungen, () => setEinstellungen(null));
+  }, []);
+  useEffect(() => {
+    if (!istDesktop) return;
+    void kern<{ eintraege: PosteingangEintrag[] }>("posteingang.liste", { zustand: "neu", limit: 5 }).then(
+      (r) => setNeu(r.eintraege),
+      () => setNeu([]),
+    );
+  }, [stand.zahlen?.neu, stand.letzter]);
+
+  const eingerichtet = posteingangEingerichtet(einstellungen);
+  const anzahl = stand.zahlen?.neu ?? neu?.length ?? 0;
+  if (!eingerichtet && anzahl === 0) {
+    return (
+      <section className="kachel kachel-liste kachel-posteingang" aria-label="Posteingang">
+        <h2>Posteingang</h2>
+        <p className="leer">
+          Noch kein Ordner und kein E-Mail-Ordner überwacht. Eingänge (Scans, beA, E-Mails) erscheinen hier mit einem
+          Vorschlag, zu welcher Akte sie gehören.
+        </p>
+        <button className="link klein" onClick={onEinrichten}>
+          Posteingang einrichten
+        </button>
+      </section>
+    );
+  }
+  return (
+    <section className="kachel kachel-liste kachel-posteingang" aria-label="Posteingang">
+      <div className="nachrichten-kopf">
+        <h2>
+          Posteingang
+          {anzahl > 0 && <span className="posteingang-zahl">{anzahl} neu</span>}
+        </h2>
+        <span className="leise">{stand.laeuft ? "Sehe nach …" : ""}</span>
+      </div>
+      {neu && neu.length > 0 ? (
+        <ul>
+          {neu.map((e) => (
+            <li key={e.id}>
+              <button className="link" onClick={onOeffnen}>
+                {e.titel}
+              </button>
+              <span className="leise">
+                {herkunftText(e)}
+                {e.datum && ` · ${mailDatum(e.datum)}`}
+                {e.vorschlag
+                  ? ` · Vorschlag: ${akteTitel(e.vorschlag)} (${SICHERHEIT_TEXT[e.vorschlag.sicherheit]})`
+                  : " · keine Akte erkannt"}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="leer">{neu ? "Keine neuen Eingänge." : "Lade …"}</p>
+      )}
+      <button className="link klein" onClick={onOeffnen}>
+        {anzahl > 0 ? "Prüfen und zuordnen" : "Posteingang öffnen"}
+      </button>
     </section>
   );
 }

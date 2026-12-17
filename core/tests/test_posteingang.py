@@ -209,3 +209,18 @@ def test_aktenzeichen_muster():
     assert kurz.search("Ihr Zeichen 12/26,") and not kurz.search("112/26") and not kurz.search("12/26/27")
 
 
+
+
+def test_nachname_ist_schwacher_hinweis(kern, tmp_path):
+    a = aufruf(kern, "akten.anlegen", name="Weber ./. Stadtwerke", aktenzeichen="14/26")
+    b = aufruf(kern, "beteiligte.speichern", art="person", daten={"vorname": "Thomas", "nachname": "Weber"})
+    aufruf(kern, "akten.beteiligung_hinzufuegen", akte_id=a["id"], rolle="mandant", beteiligter_id=b["id"])
+    ordner = tmp_path / "beA"
+    ordner.mkdir()
+    (ordner / "Schriftsatz.txt").write_text("In Sachen Weber ./. Stadtwerke nehmen wir Stellung.", encoding="utf-8")
+    alt(ordner / "Schriftsatz.txt")
+    aufruf(kern, "posteingang.einstellungen_setzen", ordner=[{"pfad": str(ordner), "name": "beA"}])
+    abrufen(kern)
+    v = aufruf(kern, "posteingang.liste")["eintraege"][0]["vorschlag"]
+    assert v["akte_id"] == a["id"] and v["sicherheit"] == "gering"
+    assert v["gruende"][0]["text"] == "Nachname von Mandant Thomas Weber"
