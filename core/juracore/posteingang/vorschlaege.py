@@ -1,0 +1,254 @@
+"""Vorschläge für einen Eingang: passende Akten und zu erfassende Daten, jeweils mit Fundstelle.
+
+Regelbasiert und ohne Sprachmodell, damit nichts das Gerät verlässt und jede Begründung nachprüfbar ist:
+
+- Eigenes Aktenzeichen der Akte im Text, im Betreff oder im Dateinamen (stärkster Hinweis),
+- gerichtliches Aktenzeichen eines Verfahrens oder Zeichen eines Beteiligten (z. B. der Gegenseite),
+- Name eines Beteiligten (Mandant, Gegner …) im Text,
+- E-Mail-Adresse des Absenders bei einem Beteiligten der Akte,
+- dieselbe Datei (gleiche Prüfsumme) liegt schon in der Akte.
+
+Zu erfassen: Fristen und Termine (wie im Reiter „Fristen“), das Datum des Dokuments und das gerichtliche
+Aktenzeichen, wenn die gewählte Akte es noch nicht kennt.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+
+from ..aktenverwaltung import kalender, rubrum
+from ..aktenverwaltung.stammdaten import ROLLEN
+from ..dokumente import datum
+from . import speicher
+
+_RECHTSFORM = re.compile(r"\s*,?\s*\b(?:GmbH\s*&\s*Co\.\s*KG|GmbH|mbH|AG|KG|OHG|GbR|e\.\s?V\.|UG"
+                         r"(?:\s*\(haftungsbeschränkt\))?|PartG\s*mbB|SE|eG)\s*$")
+_ZEICHEN_DAVOR = re.compile(r"(?i)(?:zeichen|az\.?|aktenzeichen|gesch[äa]ftszeichen|gesch[äa]ftsnummer|"
+                            r"ref\.?|unser|ihr)\W{0,4}$")
+_ADRESSE = re.compile(r"[\w.+\-]+@[\w\-]+(?:\.[\w\-]+)+")
+
+GEWICHT = {
+    "aktenzeichen": 100,
+    "aktenzeichen_kurz": 60,  # kurzes eigenes Zeichen wie „12/26“ ohne „Zeichen“ davor
+    "gericht_az": 90,
+    "beteiligter_az": 80,
+    "datei": 100,
+    "email": 50,
+    "name_haupt": 40,  # Mandant, Gegner
+    "name": 20,
+}
+
+
+def _muster(az: str) -> re.Pattern | None:
+    """Aktenzeichen als Suchmuster: Leerzeichen beliebig, nicht mitten in einer längeren Zeichenfolge."""
+    teile = [t for t in re.split(r"\s+", az.strip()) if t]
+    if not teile or len("".join(teile)) < 3:
+        return None
+    kern = r"\s*".join(r"\s*".join(re.escape(z) for z in re.split(r"(?<=[/\-.])|(?=[/\-.])", t) if z)
+                       for t in teile)
+    return re.compile(rf"(?<![\w/]){kern}(?![\w/]|/\d)", re.IGNORECASE)
+
+
+def _name_muster(name: str) -> list[re.Pattern]:
+    namen = {name.strip()}
+    ohne = _RECHTSFORM.sub("", name).strip()
+    if ohne and ohne != name.strip() and len(ohne) >= 6:
+        namen.add(ohne)
+    aus = []
+    for n in namen:
+        if len(n) < 5:
+            continue
+        kern = r"\s+".join(re.escape(w) for w in n.split())
+        aus.append(re.compile(rf"(?<!\w){kern}(?!\w)", re.IGNORECASE))
+    return aus
+
+
+def _satz(text: str, start: int, ende: int) -> str:
+    links = max(text.rfind("\n", 0, start) + 1, start - 120, 0)
+    rechts = min(len(text), ende + 120)
+    nl = text.find("\n", ende)
+    if nl != -1:
+        rechts = min(rechts, nl)
+    auszug = " ".join(text[links:rechts].split())
+    return ("… " if links > 0 and text[links - 1] != "\n" else "") + auszug + (" …" if rechts < len(text) and
+                                                                                text[rechts] != "\n" else "")
+
+
+def texte(e: dict) -> list[dict]:
+    """Alle durchsuchbaren Texte eines Eintrags mit Fundstelle: Betreff, Dateinamen, Abschnitte jeder Datei."""
+    aus = [{"text": e["titel"], "fundstelle": {"ort": "Betreff" if e["quelle"] == "email" else "Dateiname"}}]
+    for d in e["dateien"]:
+        if d["nr"] > 1 or e["quelle"] == "email":
+            aus.append({"text": d["dateiname"], "fundstelle": {"ort": "Dateiname", "datei": d["nr"],
+                                                              "dateiname": d["dateiname"]}})
+        for a in d.get("abschnitte") or []:
+            aus.append({"text": a["text"], "fundstelle": {"datei": d["nr"], "dateiname": d["dateiname"],
+                                                         "abschnitt": a["nr"], "seite": a.get("seite")}})
+    return aus
+
+
+def _suche(muster: re.Pattern, quellen: list[dict], davor: re.Pattern | None = None) -> tuple[dict, bool] | None:
+    """Erste Fundstelle des Musters; ``True`` wenn ``davor`` unmittelbar vor dem Treffer steht."""
+    erste = None
+    for q in quellen:
+        for m in muster.finditer(q["text"]):
+            mit = bool(davor and davor.search(q["text"][max(0, m.start() - 20):m.start()]))
+            fund = q["fundstelle"] | {"text": _satz(q["text"], m.start(), m.end())}
+            if mit or davor is None:
+                return fund, mit
+            erste = erste or (fund, False)
+    return erste
+
+
+def _akten_daten(con: sqlite3.Connection) -> list[dict]:
+    akten = {z["id"]: {"id": z["id"], "name": z["name"], "aktenzeichen": z["aktenzeichen"],
+                       "status": z["status"], "az": [], "namen": [], "adressen": []}
+             for z in con.execute("SELECT id, name, aktenzeichen, status FROM akte")}
+    for z in con.execute("SELECT akte_id, aktenzeichen, gericht FROM verfahren WHERE aktenzeichen IS NOT NULL "
+                         "AND aktenzeichen <> ''"):
+        if a := akten.get(z["akte_id"]):
+            a["az"].append({"wert": z["aktenzeichen"], "art": "gericht_az", "wer": z["gericht"] or "Gericht"})
+    for z in con.execute(
+            """SELECT b.akte_id, b.rolle, b.aktenzeichen, t.name, t.daten FROM akte_beteiligung b
+               JOIN beteiligter t ON t.id = b.beteiligter_id"""):
+        a = akten.get(z["akte_id"])
+        if a is None:
+            continue
+        rolle = ROLLEN.get(z["rolle"], ("", z["rolle"]))[1]
+        if z["aktenzeichen"]:
+            art = "gericht_az" if z["rolle"] == "gericht" else "beteiligter_az"
+            a["az"].append({"wert": z["aktenzeichen"], "art": art, "wer": f"{rolle} {z['name']}"})
+        if z["rolle"] != "gericht":
+            a["namen"].append({"name": z["name"], "rolle": rolle,
+                               "haupt": z["rolle"] in ("mandant", "gegner")})
+        try:
+            mail = (json.loads(z["daten"] or "{}") or {}).get("email") or ""
+        except ValueError:
+            mail = ""
+        for adresse in _ADRESSE.findall(str(mail)):
+            a["adressen"].append({"adresse": adresse.lower(), "wer": f"{rolle} {z['name']}"})
+    return list(akten.values())
+
+
+def akten(con: sqlite3.Connection, e: dict, anzahl: int = 5) -> list[dict]:
+    """Die am besten passenden Akten mit Punkten und Gründen (je Grund eine Fundstelle)."""
+    quellen = texte(e)
+    absender = {a.lower() for a in _ADRESSE.findall(e.get("absender") or "")}
+    shas = [d["sha256"] for d in con.execute("SELECT sha256 FROM posteingang_datei WHERE eintrag_id = ?", (e["id"],))]
+    mit_datei: dict[int, str] = {}
+    if shas:
+        for z in con.execute(f"SELECT akte_id, dateiname FROM dokument WHERE sha256 IN ({','.join('?' * len(shas))})",
+                             shas):
+            mit_datei.setdefault(z["akte_id"], z["dateiname"])
+    ergebnis = []
+    for a in _akten_daten(con):
+        gruende: list[dict] = []
+        if a["id"] in mit_datei:
+            gruende.append({"art": "datei", "punkte": GEWICHT["datei"],
+                            "text": f"Dieselbe Datei liegt schon in der Akte ({mit_datei[a['id']]})."})
+        if a["aktenzeichen"] and (m := _muster(a["aktenzeichen"])) and (f := _suche(m, quellen, _ZEICHEN_DAVOR)):
+            fund, mit = f
+            kurz = len(re.sub(r"\s", "", a["aktenzeichen"])) <= 6 and not mit
+            gruende.append({"art": "aktenzeichen", "punkte": GEWICHT["aktenzeichen_kurz" if kurz else "aktenzeichen"],
+                            "text": f"Aktenzeichen {a['aktenzeichen']} der Akte", "fundstelle": fund})
+        for az in a["az"]:
+            if (m := _muster(az["wert"])) and (f := _suche(m, quellen)):
+                gruende.append({"art": az["art"], "punkte": GEWICHT[az["art"]],
+                                "text": f"Aktenzeichen {az['wert']} ({az['wer']})", "fundstelle": f[0]})
+        for b in a["namen"]:
+            for m in _name_muster(b["name"]):
+                if f := _suche(m, quellen):
+                    gruende.append({"art": "name", "punkte": GEWICHT["name_haupt" if b["haupt"] else "name"],
+                                    "text": f"{b['rolle']}: {b['name']}", "fundstelle": f[0]})
+                    break
+        for ad in a["adressen"]:
+            if ad["adresse"] in absender:
+                gruende.append({"art": "email", "punkte": GEWICHT["email"],
+                                "text": f"Absender {ad['adresse']} ist {ad['wer']}",
+                                "fundstelle": {"ort": "Absender", "text": e.get("absender") or ""}})
+                break
+        if not gruende:
+            continue
+        # Dasselbe Aktenzeichen zählt nur einmal (z. B. beim Gericht und im Verfahren eingetragen).
+        eindeutig: list[dict] = []
+        for g in sorted(gruende, key=lambda g: -g["punkte"]):
+            if not any(g["text"] == x["text"] for x in eindeutig):
+                eindeutig.append(g)
+        punkte = sum(g["punkte"] for g in eindeutig)
+        if a["status"] and a["status"] != "laufend":
+            punkte -= 15
+            eindeutig.append({"art": "status", "punkte": -15, "text": f"Akte ist {a['status']}."})
+        ergebnis.append({"akte_id": a["id"], "name": a["name"], "aktenzeichen": a["aktenzeichen"],
+                         "punkte": punkte, "sicherheit": "hoch" if punkte >= 90 else "mittel" if punkte >= 40
+                         else "gering", "gruende": eindeutig})
+    ergebnis.sort(key=lambda x: (-x["punkte"], -x["akte_id"]))
+    return ergebnis[:anzahl]
+
+
+def daten(con: sqlite3.Connection, e: dict, akte_id: int | None = None, land: str = "BY") -> dict:
+    """Zu erfassende Daten: Datum und Art des Hauptdokuments, gerichtliches Aktenzeichen, Fristen und Termine."""
+    haupt = e["dateien"][0] if e["dateien"] else None
+    abschnitte = (haupt or {}).get("abschnitte") or []
+    datum_fund = datum.aus_text([(a["nr"], a.get("seite"), a["text"]) for a in abschnitte])
+    dokument_datum = datum_fund["datum"] if datum_fund else (e.get("datum") or "")[:10] or None
+    r = rubrum.erkenne(abschnitte) if abschnitte else {}
+    vorhandene = [dict(z) for z in con.execute("SELECT * FROM kalender WHERE akte_id = ?", (akte_id,))] \
+        if akte_id else []
+    fristen: list[dict] = []
+    for d in e["dateien"]:
+        teile = d.get("abschnitte") or []
+        if not teile:
+            continue
+        for v in kalender.vorschlaege(teile, dokument_datum, land, vorhandene):
+            v["fundstelle"] = v["fundstelle"] | {"datei": d["nr"], "dateiname": d["dateiname"]}
+            v["datei"] = d["nr"]
+            if not any((w["art"], w.get("datum"), w.get("titel")) == (v["art"], v.get("datum"), v.get("titel"))
+                       for w in fristen):
+                fristen.append(v)
+    ergebnis: dict = {
+        "datum": ({"wert": datum_fund["datum"], "fundstelle": {"datei": 1, "dateiname": haupt["dateiname"],
+                                                                "abschnitt": datum_fund["abschnitt"],
+                                                                "seite": datum_fund["seite"],
+                                                                "text": datum_fund["text"]}}
+                  if datum_fund and haupt else None),
+        "dokumentart": r.get("dokumentart"),
+        "gericht": ({"wert": r["gericht"]["name"], "fundstelle": r["gericht"]["fundstelle"]}
+                    if r.get("gericht") else None),
+        "aktenzeichen": r.get("aktenzeichen"),
+        "zeichen_absender": r.get("zeichen_absender"),
+        "fristen": fristen,
+        "verfahren": None,
+    }
+    # Gerichtliches Aktenzeichen, das die gewählte Akte noch nicht kennt: in ein Verfahren ohne Aktenzeichen
+    # eintragen (das einzige oder das beim selben Gericht).
+    az = r.get("aktenzeichen")
+    if akte_id and az:
+        verfahren = [dict(z) for z in con.execute("SELECT * FROM verfahren WHERE akte_id = ? ORDER BY id", (akte_id,))]
+        bekannt = any(_muster(v["aktenzeichen"] or "") and _muster(v["aktenzeichen"]).fullmatch(az["wert"])
+                      for v in verfahren if v["aktenzeichen"])
+        if not bekannt:
+            gericht = (r.get("gericht") or {}).get("name") or ""
+            leer = [v for v in verfahren if not v["aktenzeichen"]]
+            passend = [v for v in leer if gericht and v["gericht"] and v["gericht"].casefold() == gericht.casefold()]
+            ziel = (passend or (leer if len(leer) == 1 else []) or [None])[0]
+            ergebnis["verfahren"] = {"aktenzeichen": az["wert"], "fundstelle": az["fundstelle"] | {"datei": 1},
+                                     "verfahren_id": ziel["id"] if ziel else None,
+                                     "verfahren": (ziel.get("gericht") or ziel["art"]) if ziel else None}
+    for f in ("dokumentart", "aktenzeichen", "zeichen_absender"):
+        if ergebnis[f] and "fundstelle" in ergebnis[f] and haupt:
+            ergebnis[f]["fundstelle"] = ergebnis[f]["fundstelle"] | {"datei": 1, "dateiname": haupt["dateiname"]}
+    if ergebnis["gericht"] and haupt:
+        ergebnis["gericht"]["fundstelle"] = ergebnis["gericht"]["fundstelle"] | {"datei": 1,
+                                                                               "dateiname": haupt["dateiname"]}
+    return ergebnis
+
+
+def fuer(con: sqlite3.Connection, eintrag_id: int, akte_id: int | None = None, land: str = "BY") -> dict:
+    """Eintrag mit Text, passenden Akten und den Daten für die gewählte (sonst die beste) Akte."""
+    e = speicher.eintrag(con, eintrag_id)
+    vorschlag = akten(con, e)
+    gewaehlt = akte_id or (e["akte_id"] if e["zustand"] == "zugeordnet" else None) or \
+        (vorschlag[0]["akte_id"] if vorschlag and vorschlag[0]["punkte"] >= 40 else None)
+    return e | {"akten": vorschlag, "akte_gewaehlt": gewaehlt, "daten_vorschlag": daten(con, e, gewaehlt, land)}
