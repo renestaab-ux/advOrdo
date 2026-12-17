@@ -95,7 +95,12 @@ export interface DatenVorschlag {
   fristen: PosteingangFrist[];
   /** Gerichtliches Aktenzeichen, das die gewählte Akte noch nicht kennt. */
   verfahren: { aktenzeichen: string; fundstelle: PosteingangFund; verfahren_id: number | null; verfahren: string | null } | null;
+  /** Tag der Zustellung: meist nicht im Schreiben (Umschlag, beA), daher von Hand. */
+  zustellung: { wichtig: boolean; grund: string | null; im_dokument: PosteingangErkannt | null };
 }
+
+/** Woher der Tag der Zustellung stammt (Auswahl im Kontrollfenster und in den Details). */
+export const ZUSTELLUNG_VERMERKE = ["Umschlag", "beA (Empfangsbekenntnis)", "Empfangsbekenntnis (Papier)", "Laut Dokument", "Sonstiges"];
 
 export interface PosteingangVoll extends PosteingangEintrag {
   akten: AkteVorschlag[];

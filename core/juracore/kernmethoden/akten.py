@@ -126,8 +126,9 @@ def methoden(k: Kern) -> dict[str, Callable[..., Any]]:
         "akten.metadaten": lambda dokument_id: metadaten.lesen(k.akten, dokument_id, k._eigene_namen()),
         "akten.metadaten_ki": k.metadaten_ki,
         "akten.metadaten_speichern": lambda dokument_id, titel=None, datum=None, schlagworte=None,
-                beteiligte=None, art=None, absender=None: metadaten.speichern(
-                k.akten, dokument_id, titel, datum, schlagworte, beteiligte, art, absender, k._eigene_namen()),
+                beteiligte=None, art=None, absender=None, zugestellt=None: metadaten.speichern(
+                k.akten, dokument_id, titel, datum, schlagworte, beteiligte, art, absender, k._eigene_namen(),
+                zugestellt),
         "akten.dokument": lambda dokument_id: akte.dokument(k.akten, dokument_id),
         "akten.fassungen": lambda dokument_id: fassungen.liste(k.akten, dokument_id),
         "akten.extern_ansehen": k.extern_ansehen,

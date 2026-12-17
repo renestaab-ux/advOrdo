@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import tempfile
 from collections.abc import Callable
+from datetime import date
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from .. import hintergrund, netzprotokoll, programme
 from ..aktenverwaltung import kalender, verfahren
+from ..dokumente import metadaten
 from ..mailanbindung import anbindung
 from ..posteingang import abruf, speicher, vorschlaege
 
@@ -34,10 +36,20 @@ def methoden(k: Kern) -> dict[str, Callable[..., Any]]:
         return {"eintraege": eintraege, "zahlen": speicher.zahlen(k.akten)}
 
     def zuordnen(eintrag_id: int, akte_id: int, dateien: list[int] | None = None, fristen: list[dict] | None = None,
-                 verfahren_az: dict | None = None) -> dict:
+                 verfahren_az: dict | None = None, zugestellt: dict | None = None) -> dict:
         r = speicher.zuordnen(k.akten, k.con, eintrag_id, akte_id, k.ablage, dateien)
         dokument_zu = {d["nr"]: d["dokument_id"] for d in r["dokumente"]}
         eingetragen, fehler = [], []
+        if zugestellt and zugestellt.get("datum"):
+            # Alles, was mit derselben Post kam (Schriftsatz und Anlagen), ist am selben Tag zugestellt.
+            try:
+                with k.akten:
+                    for dokument_id in dokument_zu.values():
+                        metadaten.zustellung_setzen(k.akten, dokument_id, zugestellt["datum"],
+                                                    zugestellt.get("vermerk") or "")
+                eingetragen.append(f"zugestellt am {date.fromisoformat(zugestellt['datum']):%d.%m.%Y}")
+            except ValueError as f:
+                fehler.append(f"Zustellung: {f}")
         for v in fristen or []:
             try:
                 dokument_id = dokument_zu.get(int(v.get("datei") or 1))
@@ -86,8 +98,8 @@ def methoden(k: Kern) -> dict[str, Callable[..., Any]]:
         "posteingang.abrufen": abrufen,
         "posteingang.liste": liste,
         "posteingang.zahlen": lambda: speicher.zahlen(k.akten),
-        "posteingang.eintrag": lambda eintrag_id, akte_id=None, land="BY": vorschlaege.fuer(
-            k.akten, eintrag_id, akte_id, land),
+        "posteingang.eintrag": lambda eintrag_id, akte_id=None, land="BY", zugestellt=None: vorschlaege.fuer(
+            k.akten, eintrag_id, akte_id, land, zugestellt),
         "posteingang.zuordnen": zuordnen,
         "posteingang.ablehnen": lambda eintrag_id, grund="": speicher.ablehnen(k.akten, eintrag_id, grund),
         "posteingang.zuruecknehmen": lambda eintrag_id: speicher.zuruecknehmen(k.akten, eintrag_id),

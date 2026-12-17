@@ -4,6 +4,8 @@ import {
   Akte,
   AkteVorschlag,
   PosteingangFrist,
+  DatenVorschlag,
+  ZUSTELLUNG_VERMERKE,
   PosteingangEintrag,
   PosteingangFund,
   PosteingangVoll,
@@ -231,14 +233,22 @@ function Kontrolle({
   const [dateien, setDateien] = useState<Set<number>>(new Set());
   const [fristen, setFristen] = useState<Record<number, { an: boolean; datum: string; titel: string }>>({});
   const [verfahrenAz, setVerfahrenAz] = useState(true);
+  const [zugestellt, setZugestellt] = useState({ datum: "", vermerk: "" });
   const [neueAkte, setNeueAkte] = useState<string | null>(null);
   const [ablehnen, setAblehnen] = useState<string | null>(null);
   const [laeuft, setLaeuft] = useState(false);
 
-  async function laden(akte: number | null) {
+  async function laden(akte: number | null, zustellung: string = zugestellt.datum) {
     try {
-      const v = await kern<PosteingangVoll>("posteingang.eintrag", { eintrag_id: eintragId, akte_id: akte });
+      const v = await kern<PosteingangVoll>("posteingang.eintrag", {
+        eintrag_id: eintragId,
+        akte_id: akte,
+        zugestellt: zustellung || null,
+      });
       setE(v);
+      // Nennt das Schreiben selbst den Tag der Zustellung, steht er als Vorschlag im Feld.
+      const imDokument = v.daten_vorschlag.zustellung?.im_dokument;
+      if (!e && !zustellung && imDokument) setZugestellt({ datum: imDokument.wert, vermerk: "Laut Dokument" });
       if (akte == null) setAkteId(v.akte_gewaehlt);
       setDateien(new Set(v.dateien.map((d) => d.nr)));
       const f: Record<number, { an: boolean; datum: string; titel: string }> = {};
@@ -251,6 +261,12 @@ function Kontrolle({
   useEffect(() => {
     void laden(null);
   }, [eintragId]);
+
+  // Mit dem Tag der Zustellung rechnet der Kern die Fristen „nach Zustellung“ neu.
+  async function zustellungAendern(datum: string) {
+    setZugestellt({ ...zugestellt, datum });
+    if (!datum || /^\d{4}-\d{2}-\d{2}$/.test(datum)) await laden(akteId, datum);
+  }
 
   // Nach einem Wechsel der Akte die Daten (vorhandene Fristen, Verfahren) für diese Akte neu vorschlagen.
   async function akteWaehlen(id: number | null) {
@@ -297,6 +313,7 @@ function Kontrolle({
         dateien: [...dateien],
         fristen: gewaehlteFristen,
         verfahren_az: verfahrenAz && dv.verfahren?.verfahren_id ? dv.verfahren : null,
+        zugestellt: zugestellt.datum ? zugestellt : null,
       });
       const akte = akten.find((a) => a.id === ziel);
       const teile = [
@@ -493,6 +510,13 @@ function Kontrolle({
 
             <h2>Zu erfassen</h2>
             <Erkanntes dv={dv} onFund={zeigen} />
+            <Zustellung
+              z={dv.zustellung}
+              wert={zugestellt}
+              onDatum={(d) => void zustellungAendern(d)}
+              onVermerk={(vermerk) => setZugestellt({ ...zugestellt, vermerk })}
+              onFund={zeigen}
+            />
             {dv.fristen.length > 0 ? (
               <ul className="posteingang-fristen">
                 {dv.fristen.map((v, i) => (
@@ -627,6 +651,48 @@ function Erkanntes({ dv, onFund }: { dv: PosteingangVoll["daten_vorschlag"]; onF
         </div>
       ))}
     </dl>
+  );
+}
+
+/** Tag der Zustellung: steht selten im Schreiben, daher von Hand (Umschlag oder beA). */
+function Zustellung({
+  z,
+  wert,
+  onDatum,
+  onVermerk,
+  onFund,
+}: {
+  z: DatenVorschlag["zustellung"] | undefined;
+  wert: { datum: string; vermerk: string };
+  onDatum: (d: string) => void;
+  onVermerk: (v: string) => void;
+  onFund: (f: PosteingangFund) => void;
+}) {
+  const fehlt = !!z?.wichtig && !wert.datum;
+  return (
+    <div className={`posteingang-zustellung${fehlt ? " fehlt" : ""}`}>
+      <label>
+        Zugestellt am{" "}
+        <input type="date" value={wert.datum} onChange={(ev) => onDatum(ev.target.value)} />
+      </label>
+      <select
+        aria-label="Woher stammt der Tag der Zustellung?"
+        value={wert.vermerk}
+        disabled={!wert.datum}
+        onChange={(ev) => onVermerk(ev.target.value)}
+      >
+        <option value="">Quelle …</option>
+        {ZUSTELLUNG_VERMERKE.map((v) => (
+          <option key={v}>{v}</option>
+        ))}
+      </select>
+      {z?.im_dokument && <FundChip f={z.im_dokument.fundstelle} onFund={onFund} />}
+      {fehlt && (
+        <span className="hinweis klein">
+          {z!.grund} Bitte eintragen: steht auf dem Umschlag (Zustellung an die Partei) oder im beA (Empfangsbekenntnis).
+        </span>
+      )}
+    </div>
   );
 }
 

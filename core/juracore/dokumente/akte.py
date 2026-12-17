@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS dokument (
     art             TEXT,                   -- Schreiben, Schriftsatz, Verfügung, Urteil … (metadaten.ARTEN)
     datum_erkannt   TEXT,                   -- nur bei datum_quelle "manuell": JSON des erkannten Datums
     absender_frei   TEXT,                   -- Absender außerhalb der Akte, z. B. "Amtsgericht Stuttgart"
+    -- Zustellung von Hand (Umschlag, beA-Empfangsbekenntnis): Bezugstag für Fristen „nach Zustellung“.
+    zugestellt_am   TEXT,                   -- JJJJ-MM-TT
+    zugestellt_vermerk TEXT,                -- woher das Datum stammt, z. B. "Umschlag" oder "beA (eEB)"
     UNIQUE (akte_id, sha256)
 );
 
@@ -294,6 +297,7 @@ def _migriere(con: sqlite3.Connection) -> None:
                                  ("seite", "woerter", "TEXT"),
                                  ("dokument", "titel", "TEXT"), ("dokument", "art", "TEXT"),
                                  ("dokument", "datum_erkannt", "TEXT"), ("dokument", "absender_frei", "TEXT"),
+                                 ("dokument", "zugestellt_am", "TEXT"), ("dokument", "zugestellt_vermerk", "TEXT"),
                                  *(("dokument", s, t) for s, t in _DATUM_SPALTEN.items())):
         if spalte not in {z["name"] for z in con.execute(f"PRAGMA table_info({tabelle})")}:
             con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")

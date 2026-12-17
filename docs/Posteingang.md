@@ -48,6 +48,22 @@ Regelbasiert und ohne Sprachmodell, damit jede Begründung nachprüfbar ist und 
 Ab 90 Punkten „passt sicher“, ab 40 „passt wahrscheinlich“, darunter „nur ein Hinweis“. Vorausgewählt wird die
 beste Akte erst ab 40 Punkten.
 
+Ein eigenes Aktenzeichen mit Zusatz (etwa „3/26 RS“) wird auch ohne den Zusatz erkannt („Ihr Zeichen: 3/26“),
+weil Gerichte und Gegner das Kürzel oft weglassen. Die Begründung sagt dann „im Dokument ohne Zusatz“.
+
+## Zustellung
+
+Wann ein Schriftstück zugestellt wurde, steht meist nicht im Schreiben selbst: bei Zustellung an die Partei auf
+dem Umschlag, bei Zustellung an den Anwalt im beA (Empfangsbekenntnis). Das Kontrollfenster hat dafür das Feld
+„Zugestellt am“ mit der Quelle (Umschlag, beA, Empfangsbekenntnis, laut Dokument, Sonstiges). Bei Klage, Urteil,
+Beschluss, Verfügung, Mahnbescheid, Ladung und ähnlichen Schriftstücken sowie bei jeder Frist „nach Zustellung“
+hebt advOrdo das Feld hervor, solange es leer ist. Nennt das Schreiben selbst ein Datum („zugestellt am …“), steht
+es als Vorschlag mit Fundstelle im Feld.
+
+Mit dem eingetragenen Tag rechnet advOrdo Fristen wie „binnen zwei Wochen nach Zustellung“ sofort aus. Beim
+Zuordnen wird der Tag an allen übernommenen Dateien gespeichert; in den Details des Dokuments lässt er sich
+ändern oder löschen, jede Änderung steht im Verlauf.
+
 ## Ordner
 
 - Gelesen werden PDF, DOCX, TXT und Markdown. Andere Dateien bleiben unbeachtet.

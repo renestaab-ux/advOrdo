@@ -224,3 +224,95 @@ def test_nachname_ist_schwacher_hinweis(kern, tmp_path):
     v = aufruf(kern, "posteingang.liste")["eintraege"][0]["vorschlag"]
     assert v["akte_id"] == a["id"] and v["sicherheit"] == "gering"
     assert v["gruende"][0]["text"] == "Nachname von Mandant Thomas Weber"
+
+
+LADUNG_SCAN = """Oberlandesgericht Karlsruhe
+Aktenzeichen: 9.U 87/26
+Ihr Zeichen: 3/26 ö
+Datum: 14.12.2026
+Termin zur mündlichen Verhandlung wird bestimmt auf Donnerstag, den 04.02.2027, 10: 30 Uhr, Sitzungssaal 2.14.
+Der Klägerin wird aufgegeben, die Berufungserwiderung bis zum 14. 01. 2027 einzureichen.
+Ergänzende Fragen an den Sachverständigen sind innerhalb von zwei Wochen nach .. Zustellung dieser Ladung
+schriftlich mitzuteilen.
+"""
+
+
+def test_eigenes_aktenzeichen_mit_zusatz_und_ocr_text(kern, tmp_path):
+    """Akte „3/26 RS“, im (gescannten) Schreiben steht nur „Ihr Zeichen: 3/26“: trotzdem sicherer Vorschlag."""
+    a = aufruf(kern, "akten.anlegen", name="Brückner ./. Rehnfeld", aktenzeichen="3/26 RS")
+    b = aufruf(kern, "akten.anlegen", name="Andere Sache", aktenzeichen="13/26 RS")
+    scans = tmp_path / "Scans"
+    scans.mkdir()
+    (scans / "Ladung.txt").write_text(LADUNG_SCAN, encoding="utf-8")
+    alt(scans / "Ladung.txt")
+    aufruf(kern, "posteingang.einstellungen_setzen", ordner=[{"pfad": str(scans), "name": "Scans"}])
+    abrufen(kern)
+    e = aufruf(kern, "posteingang.liste")["eintraege"][0]
+    assert e["vorschlag"]["akte_id"] == a["id"] and e["vorschlag"]["sicherheit"] == "hoch"
+    voll = aufruf(kern, "posteingang.eintrag", eintrag_id=e["id"])
+    assert "ohne Zusatz „RS“" in voll["akten"][0]["gruende"][0]["text"]
+    assert all(v["akte_id"] != b["id"] for v in voll["akten"])  # „13/26“ steht nicht im Schreiben
+    fristen = voll["daten_vorschlag"]["fristen"]
+    termin = next(f for f in fristen if f["art"] == "termin")
+    assert (termin["datum"], termin["uhrzeit"]) == ("2027-02-04", "10:30")
+    frist = next(f for f in fristen if f["art"] == "frist" and f.get("datum"))
+    assert (frist["titel"], frist["datum"]) == ("Berufungserwiderung", "2027-01-14")
+    assert any(f.get("dauer", {}).get("anzahl") == 2 for f in fristen)  # „innerhalb von zwei Wochen nach Zustellung“
+
+
+KLAGE = """Amtsgericht Freiburg im Breisgau
+
+Klage
+
+Ihr Zeichen 4/26
+
+der Hainbuche Gartenbau GmbH gegen Herrn Tobias Lorenz
+"""
+
+VERFUEGUNG = """Landgericht Freiburg
+
+Verfügung
+
+Ihr Zeichen 4/26
+
+Der Beklagte wird aufgefordert, binnen zwei Wochen nach Zustellung dieser Verfügung anzuzeigen,
+ob er sich gegen die Klage verteidigen will.
+"""
+
+
+def test_zustellung_von_hand(kern, tmp_path):
+    """Der Tag der Zustellung steht meist nicht im Schreiben (Umschlag, beA): Er wird von Hand erfasst."""
+    a = aufruf(kern, "akten.anlegen", name="Hainbuche ./. Lorenz", aktenzeichen="4/26 RS")
+    scans = tmp_path / "Scans"
+    scans.mkdir()
+    (scans / "Klage.txt").write_text(KLAGE, encoding="utf-8")
+    (scans / "Verfuegung.txt").write_text(VERFUEGUNG, encoding="utf-8")
+    alt(scans / "Klage.txt")
+    alt(scans / "Verfuegung.txt")
+    aufruf(kern, "posteingang.einstellungen_setzen", ordner=[{"pfad": str(scans), "name": "Scans"}])
+    abrufen(kern)
+    eintraege = {e["titel"]: e for e in aufruf(kern, "posteingang.liste")["eintraege"]}
+
+    klage = aufruf(kern, "posteingang.eintrag", eintrag_id=eintraege["Klage.txt"]["id"])
+    z = klage["daten_vorschlag"]["zustellung"]
+    assert z["wichtig"] and z["grund"].startswith("Klage") and z["im_dokument"] is None
+
+    vid = eintraege["Verfuegung.txt"]["id"]
+    ohne = aufruf(kern, "posteingang.eintrag", eintrag_id=vid)
+    frist = next(f for f in ohne["daten_vorschlag"]["fristen"] if f["art"] == "frist")
+    assert frist["datum"] is None and ohne["daten_vorschlag"]["zustellung"]["wichtig"]
+    mit = aufruf(kern, "posteingang.eintrag", eintrag_id=vid, akte_id=a["id"], zugestellt="2026-12-15")
+    frist = next(f for f in mit["daten_vorschlag"]["fristen"] if f["art"] == "frist")
+    assert frist["datum"] == "2026-12-29"  # zwei Wochen ab 15.12.2026 (Dienstag)
+    assert frist["bezug_fundstelle"]["text"] == "Zustellung von Hand eingetragen"
+
+    r = aufruf(kern, "posteingang.zuordnen", eintrag_id=vid, akte_id=a["id"], fristen=[frist],
+               zugestellt={"datum": "2026-12-15", "vermerk": "beA (eEB)"})
+    assert r["fehler"] == [] and "zugestellt am 15.12.2026" in r["eingetragen"]
+    dok = aufruf(kern, "akten.dokumente", akte_id=a["id"])[0]
+    meta = aufruf(kern, "akten.metadaten", dokument_id=dok["id"])
+    assert meta["zugestellt"] == {"datum": "2026-12-15", "vermerk": "beA (eEB)"}
+    assert any(v["feld"] == "zugestellt" for v in meta["verlauf"])
+    # In den Details änderbar und löschbar.
+    meta = aufruf(kern, "akten.metadaten_speichern", dokument_id=dok["id"], zugestellt={"datum": ""})
+    assert meta["zugestellt"] == {"datum": None, "vermerk": ""}

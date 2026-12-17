@@ -106,6 +106,8 @@ export interface DokumentMetadaten {
     /** Nur bei einem Datum von Hand: das erkannte Datum. */
     erkannt: { datum: string | null; quelle: DatumQuelle } | null;
   };
+  /** Tag der Zustellung von Hand (Umschlag, beA); Bezugstag für Fristen „nach Zustellung“. */
+  zugestellt: { datum: string | null; vermerk: string };
   schlagworte: Tag[];
   beteiligte: Beteiligung[];
   akte_beteiligte: Beteiligung[];
