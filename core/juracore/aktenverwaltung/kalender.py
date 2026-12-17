@@ -413,17 +413,17 @@ _ZAHLWORT = {"einer": 1, "einem": 1, "ein": 1, "eine": 1, "zwei": 2, "drei": 3, 
              "einundzwanzig": 21, "dreißig": 30}
 _EINHEIT = {"tag": "tage", "woche": "wochen", "monat": "monate", "jahr": "jahre"}
 _DAUER = re.compile(
-    r"\b(?:binnen|innerhalb|in)\s+(?:einer\s+(?:\w+\s+)?Frist\s+von\s+)?"
+    r"\b(?:binnen|innerhalb|in)\s+(?:von\s+|einer\s+(?:\w+\s+)?Frist\s+von\s+)?"
     r"(?P<anzahl>\d{1,3}|" + "|".join(_ZAHLWORT) + r")\s+"
     r"(?P<einheit>Tag|Woche|Monat|Jahr)(?:en|es|e|n|s)?\s+"
-    r"(?:nach|seit|ab)\s+(?:der\s+|dem\s+)?(?P<bezug>Zustellung|Zugang|Erhalt|Verkündung)",
+    r"(?:nach|seit|ab)\s+(?:[.,:]+\s*)?(?:der\s+|dem\s+)?(?P<bezug>Zustellung|Zugang|Erhalt|Verkündung)",
     re.IGNORECASE)
 _DATUM = r"(\d{1,2})\.\s?(\d{1,2})\.\s?(\d{4})"
 _BIS = re.compile(r"\b(?:bis zum|bis spätestens|spätestens bis zum|spätestens am|bis)\s+" + _DATUM)
 _ZUGESTELLT = re.compile(r"\bzugestellt\s+am\s+" + _DATUM, re.IGNORECASE)
 _TERMIN = re.compile(
     r"(?:(Montag|Dienstag|Mittwoch|Donnerstag|Freitag|Samstag|Sonntag),?\s+)?(?:den\s+)?" + _DATUM +
-    r",?\s+(?:um\s+)?(\d{1,2})(?:[:.](\d{2}))?\s*Uhr(?:,?\s*(?:im\s+)?((?:Sitzungs)?[Ss]aal\s*[\w./-]+|Raum\s*[\w./-]+))?")
+    r",?\s+(?:um\s+)?(\d{1,2})(?:\s?[:.]\s?(\d{2}))?\s*Uhr(?:,?\s*(?:im\s+)?((?:Sitzungs)?[Ss]aal\s*[\w./-]+|Raum\s*[\w./-]+))?")
 _AUFGEHOBEN = re.compile(r"Termin\s+(?:vom|am)\s+" + _DATUM + r"[^.]{0,120}?\b(aufgehoben|verlegt)")
 _FRIST_WORTE = re.compile(r"Frist|Gelegenheit|aufgegeben|erwidern|Stellungnahme|nachzureichen|einzureichen|"
                           r"vorzulegen|zu begleichen|widersprechen", re.IGNORECASE)
@@ -442,6 +442,8 @@ def _titel_frist(satz: str) -> str:
         return "Widerspruchsfrist" + (" (Mahnbescheid)" if "bescheid" in s else "")
     if "einspruch" in s:
         return "Einspruchsfrist"
+    if "berufung" in s and "erwider" in s:
+        return "Berufungserwiderung"
     if "berufung" in s and "begründ" in s:
         return "Berufungsbegründungsfrist"
     if "berufung" in s:
@@ -494,14 +496,15 @@ def _satz(text: str, start: int, ende: int) -> str:
 
 
 def vorschlaege(abschnitte: list[dict], dokument_datum: str | None = None, land: str = "BY",
-                vorhandene: list[dict] | None = None) -> list[dict]:
+                vorhandene: list[dict] | None = None, zugestellt: str | None = None) -> list[dict]:
     """Fristen und Termine, die ein Dokument nennt, als Vorschläge mit Fundstelle.
 
     ``abschnitte``: [{"nr", "seite", "text"}] in Dokumentreihenfolge. Fristen „binnen zwei Wochen nach Zustellung“
     werden ab dem Zustellungsdatum berechnet, wenn das Dokument eines nennt („zugestellt am …“); sonst bleibt der
     Bezugstag offen und muss eingetragen werden. ``vorhandene`` (Einträge der Akte) verhindern doppelte Vorschläge
     und machen aus „Termin vom … aufgehoben“ einen Vorschlag, den passenden Termin aufzuheben bzw. (mit dem neuen
-    Termin aus dem Dokument) zu verlegen.
+    Termin aus dem Dokument) zu verlegen. ``zugestellt``: Tag der Zustellung von Hand (Umschlag, beA); er gilt,
+    wenn das Dokument selbst keinen nennt.
     """
     vorhandene = vorhandene or []
     zustellung = None
@@ -509,6 +512,9 @@ def vorschlaege(abschnitte: list[dict], dokument_datum: str | None = None, land:
         if m := _ZUGESTELLT.search(a["text"]):
             zustellung = {"datum": _iso(m), "fundstelle": {"abschnitt": a["nr"], "seite": a.get("seite"),
                                                             "text": _satz(a["text"], m.start(), m.end())}}
+    if zugestellt:  # von Hand (Umschlag, beA): geht vor, es ist die Zustellung genau dieses Schriftstücks
+        zustellung = {"datum": zugestellt, "fundstelle": {"abschnitt": None, "seite": None,
+                                                          "text": "Zustellung von Hand eingetragen"}}
     ergebnis: list[dict] = []
     for i, a in enumerate(abschnitte):
         text = a["text"]

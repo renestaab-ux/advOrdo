@@ -125,14 +125,20 @@ export function hintergrundPause(runde: number): number {
  * Wie `kern`, aber für lange Befehle: startet sie im Hintergrund des Kerns und wartet auf das Ergebnis,
  * ohne andere Aufrufe aufzuhalten. Abbrechen über die Warteanzeige führt zu einem Fehler „… abgebrochen.“
  */
-export async function kernImHintergrund<T>(methode: string, params: Record<string, unknown> = {}): Promise<T> {
+export async function kernImHintergrund<T>(
+  methode: string,
+  params: Record<string, unknown> = {},
+  optionen: { still?: boolean } = {},
+): Promise<T> {
+  // „still“: ohne Warteanzeige, z. B. der regelmäßige Abruf des Posteingangs.
+  const setzen = optionen.still ? () => undefined : hintergrundSetzen;
   let a = await kern<HintergrundAuftrag>("hintergrund.starten", { methode, params });
-  hintergrundSetzen(a);
+  setzen(a);
   try {
     for (let runde = 0; a.status === "laeuft"; runde++) {
       await new Promise((weiter) => setTimeout(weiter, hintergrundPause(runde)));
       a = await kern<HintergrundAuftrag>("hintergrund.auftrag", { auftrag_id: a.auftrag_id });
-      hintergrundSetzen(a);
+      setzen(a);
     }
   } finally {
     if (hintergrundLaufend.delete(a.auftrag_id)) hintergrundMelden();

@@ -58,6 +58,10 @@ MAILS = {
            "body": "Sehr geehrte Damen und Herren,\n\ndie Klageerwiderung ist bis zum 15.01.2027 einzureichen.\r\n\r\nFolgenden Termin übernehmen:\r\nBesprechung am Freitag den 18.12.2026 um\r\n10 Uhr.\r\n",
            "attachments": [{"attachment_id": "a1", "name": "Verfuegung.txt"},
                            {"attachment_id": "a2", "name": "Bild.png"}]},
+    "m2": {"id": "m2", "folder": "Archiv", "subject": "Newsletter Dezember",
+           "from": {"name": "Verlag", "email": "info@verlag.example"},
+           "to": [{"email": "kanzlei@example.org"}], "date": "2026-12-02T08:00:00+01:00",
+           "body": "Neuigkeiten.", "attachments": []},
 }
 
 
@@ -105,7 +109,14 @@ for zeile in sys.stdin:
     elif m == "tools/call":
         a = p.get("arguments") or {}
         if p["name"] == "search_emails":
-            assert a["location"] == {} and "sort_by" not in a, a
+            assert set(a["location"]) <= {"special_folders", "folder_ids"} and "sort_by" not in a, a
+            if "query" not in a and "--suche-fehler" not in sys.argv:
+                # Posteingang: ohne Suchtext die Nachrichten des Ordners.
+                ordner = a["location"].get("special_folders") or a["location"].get("folder_ids") or []
+                treffer = [{k: v for k, v in x.items() if k not in ("body", "attachments")} for x in MAILS.values()
+                           if not ordner or x["folder"].upper() in [str(o).upper() for o in ordner]]
+                senden({"jsonrpc": "2.0", "id": n["id"], "result": text({"messages": treffer})})
+                continue
             if not isinstance(a.get("query"), dict) or "--suche-fehler" in sys.argv:
                 senden({"jsonrpc": "2.0", "id": n["id"], "result": {
                     "isError": True, "content": [{"type": "text", "text": "An email search query must be a JSON object."}]}})
