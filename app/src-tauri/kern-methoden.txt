@@ -173,6 +173,8 @@ mail.einstellungen_setzen
 mail.pruefen
 mail.suchen
 mail.uebernehmen
+markdown.name
+markdown.speichern
 marke.druckbild_setzen
 marke.hintergrund_setzen
 marke.kurz_setzen
