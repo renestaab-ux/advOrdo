@@ -101,6 +101,9 @@ CREATE TABLE IF NOT EXISTS dokument (
     art             TEXT,                   -- Schreiben, Schriftsatz, Verfügung, Urteil … (metadaten.ARTEN)
     datum_erkannt   TEXT,                   -- nur bei datum_quelle "manuell": JSON des erkannten Datums
     absender_frei   TEXT,                   -- Absender außerhalb der Akte, z. B. "Amtsgericht Stuttgart"
+    -- Zustellung von Hand (Umschlag, beA-Empfangsbekenntnis): Bezugstag für Fristen „nach Zustellung“.
+    zugestellt_am   TEXT,                   -- JJJJ-MM-TT
+    zugestellt_vermerk TEXT,                -- woher das Datum stammt, z. B. "Umschlag" oder "beA (eEB)"
     UNIQUE (akte_id, sha256)
 );
 
@@ -294,6 +297,7 @@ def _migriere(con: sqlite3.Connection) -> None:
                                  ("seite", "woerter", "TEXT"),
                                  ("dokument", "titel", "TEXT"), ("dokument", "art", "TEXT"),
                                  ("dokument", "datum_erkannt", "TEXT"), ("dokument", "absender_frei", "TEXT"),
+                                 ("dokument", "zugestellt_am", "TEXT"), ("dokument", "zugestellt_vermerk", "TEXT"),
                                  *(("dokument", s, t) for s, t in _DATUM_SPALTEN.items())):
         if spalte not in {z["name"] for z in con.execute(f"PRAGMA table_info({tabelle})")}:
             con.execute(f"ALTER TABLE {tabelle} ADD COLUMN {spalte} {typ}")
@@ -435,10 +439,13 @@ def importiere(
     ocr: Tesseract | None | bool = True,
     tags: list[str] | None = None,
     herkunft: str | None = None,
+    gelesen: Dokument | None = None,
 ) -> dict:
     """Liest eine Datei in die Akte ein. Dieselbe Datei (gleiche Prüfsumme) wird nicht doppelt übernommen.
 
     ``tags`` sind die bestätigten Tags aus dem Ordnernamen, ``herkunft`` der Unterordner beim Ordner-Import.
+    ``gelesen`` ist der schon gelesene Inhalt derselben Datei (Posteingang), damit die Texterkennung nicht
+    ein zweites Mal läuft.
     """
     pfad = Path(pfad)
     if con.execute("SELECT 1 FROM akte WHERE id = ?", (akte_id,)).fetchone() is None:
@@ -454,7 +461,7 @@ def importiere(
             _tags_ergaenzen(con, vorhanden["id"], tags or [], "ordner")
         return {"dateiname": pfad.name, "dokument_id": vorhanden["id"], "neu": False}
 
-    dok = lesen.lies(pfad, ocr)
+    dok = gelesen if gelesen is not None else lesen.lies(pfad, ocr)
 
     # Original unverändert ablegen, bevor etwas in der Datenbank steht.
     ordner = Path(ablage) / f"akte-{akte_id}"

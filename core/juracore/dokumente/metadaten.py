@@ -22,7 +22,7 @@ from . import akte, fassungen
 
 MAX_TITEL = 200
 FELDER = {"titel": "Titel", "art": "Art", "absender": "Absender", "datum": "Datum", "schlagworte": "Schlagworte",
-          "beteiligte": "Weitere Beteiligte"}
+          "beteiligte": "Weitere Beteiligte", "zugestellt": "Zugestellt am"}
 # Art des Dokuments (Auswahl in „Details“); eigene Angaben sind ebenfalls möglich.
 ARTEN = ("Schreiben", "E-Mail", "Schriftsatz", "Verfügung", "Beschluss", "Urteil", "Ladung", "Protokoll",
          "Mahnbescheid", "Vollstreckungsbescheid", "Gutachten", "Vertrag", "Rechnung", "Vollmacht", "Vermerk",
@@ -151,6 +151,7 @@ def lesen(con: sqlite3.Connection, dokument_id: int, eigene_namen: list[str] | N
         "absender": _absender(con, dokument_id, akte_beteiligte),
         "datum": {"wert": d["datum"], "quelle": d["datum_quelle"], "seite": d["datum_seite"],
                   "abschnitt": d["datum_abschnitt"], "text": d["datum_text"], "erkannt": erkannt},
+        "zugestellt": {"datum": d["zugestellt_am"], "vermerk": d["zugestellt_vermerk"] or ""},
         "schlagworte": akte._tags(con, dokument_id),
         "beteiligte": [b for b in akte_beteiligte if b["id"] in verknuepft],
         "akte_beteiligte": akte_beteiligte,
@@ -545,7 +546,7 @@ def _datum_pruefen(wert: str) -> str:
 def speichern(con: sqlite3.Connection, dokument_id: int, titel: str | None = None, datum: str | None = None,
               schlagworte: list[str] | None = None, beteiligte_ids: list[int] | None = None,
               art: str | None = None, absender: str | int | None = None,
-              eigene_namen: list[str] | None = None) -> dict:
+              eigene_namen: list[str] | None = None, zugestellt: dict | None = None) -> dict:
     """Speichert die übergebenen Felder; nicht übergebene bleiben. ``datum=""`` kehrt zum erkannten Datum zurück,
     ``titel=""`` zum Dateinamen. Jede tatsächliche Änderung kommt in den Verlauf."""
     d = _dokument(con, dokument_id)
@@ -565,6 +566,8 @@ def speichern(con: sqlite3.Connection, dokument_id: int, titel: str | None = Non
             _absender_setzen(con, dokument_id, absender, akte_beteiligte)
         if datum is not None:
             _datum_setzen(con, d, datum.strip())
+        if zugestellt is not None:
+            zustellung_setzen(con, dokument_id, zugestellt.get("datum") or "", zugestellt.get("vermerk") or "")
         if beteiligte_ids is not None:
             gueltig = {b["id"] for b in akte_beteiligte}
             ids = sorted({int(i) for i in beteiligte_ids})
@@ -577,6 +580,29 @@ def speichern(con: sqlite3.Connection, dokument_id: int, titel: str | None = Non
             con.executemany("INSERT INTO dokument_beteiligung (dokument_id, beteiligung_id) VALUES (?, ?)",
                             [(dokument_id, i) for i in ids])
     return lesen(con, dokument_id, eigene_namen)
+
+
+def zustellung_setzen(con: sqlite3.Connection, dokument_id: int, datum: str, vermerk: str = "") -> None:
+    """Tag der Zustellung von Hand: vom Umschlag (Zustellung an die Partei) oder aus dem beA (Empfangsbekenntnis).
+
+    ``datum=""`` löscht die Angabe. Die Änderung kommt in den Verlauf.
+    """
+    d = _dokument(con, dokument_id)
+    datum = (datum or "").strip()
+    if datum:
+        date.fromisoformat(datum)  # ValueError bei ungültigem Datum
+    vermerk = " ".join((vermerk or "").split())[:80] if datum else ""
+    alt = _zustellung_text(d["zugestellt_am"], d["zugestellt_vermerk"])
+    akte.aenderung_merken(con, dokument_id, "zugestellt", alt, _zustellung_text(datum, vermerk))
+    con.execute("UPDATE dokument SET zugestellt_am = ?, zugestellt_vermerk = ? WHERE id = ?",
+                (datum or None, vermerk or None, dokument_id))
+
+
+def _zustellung_text(datum: str | None, vermerk: str | None) -> str:
+    if not datum:
+        return ""
+    t = date.fromisoformat(datum).strftime("%d.%m.%Y")
+    return f"{t} ({vermerk})" if vermerk else t
 
 
 def _absender_setzen(con: sqlite3.Connection, dokument_id: int, absender: str | int,

@@ -409,8 +409,11 @@ def _datum_iso(wert: Any) -> str | None:
         return parsedate_to_datetime(text).astimezone().isoformat(timespec="minutes")
     except (TypeError, ValueError, IndexError):
         pass
-    if m := re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", text):
+    if m := re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})(?:,?\s+(\d{1,2}):(\d{2}))?", text):
         try:
+            if m[4]:
+                return datetime(int(m[3]), int(m[2]), int(m[1]), int(m[4]), int(m[5])).astimezone().isoformat(
+                    timespec="minutes")
             return datetime(int(m[3]), int(m[2]), int(m[1])).date().isoformat()
         except ValueError:
             return None
@@ -459,7 +462,8 @@ def _ist_kennung(name: str) -> bool:
 
 def _passend(wert: Any, definition: Any) -> Any:
     """Einzelwert in eine Liste packen, wenn das Feld eine Liste erwartet (eM Client: ``email_ids``)."""
-    if isinstance(definition, dict) and definition.get("type") == "array" and not isinstance(wert, list):
+    typ = definition.get("type") if isinstance(definition, dict) else None
+    if (typ == "array" or (isinstance(typ, list) and "array" in typ)) and not isinstance(wert, list):
         return [wert]
     return wert
 
@@ -726,6 +730,173 @@ def _kopfdaten_nachladen(s: mcp.Sitzung, e: MailEinstellungen, roh: list[dict]) 
     return aus
 
 
+# --- Posteingang: neue Nachrichten eines Ordners ---------------------------------------------------
+
+POSTEINGANG = "posteingang"  # Ordnerwahl: der Posteingang des Postfachs
+ORDNER = "ordner"  # Ordnerwahl: ein bestimmter Ordner (Kennung oder Name)
+
+
+def _ordner_werkzeug(e: MailEinstellungen) -> str | None:
+    """Ein lesendes Werkzeug, das die Ordner des Postfachs auflistet (``list_folders``, ``get_folders`` …)."""
+    for w in e.werkzeuge:
+        woerter = set(_normal(w["name"]).split())
+        if woerter & {"folder", "folders", "mailbox", "mailboxes"} and woerter & {"list", "get", "search"} \
+                and not gesperrt(w["name"], w):
+            return w["name"]
+    return None
+
+
+def ordner_liste(pfad: Path, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> dict:
+    """Die Ordner des Postfachs zur Auswahl (Kennung, Name), wenn das E-Mail-Programm sie auflisten kann."""
+    e = _bereit(pfad)
+    name = _ordner_werkzeug(e)
+    if name is None:
+        return {"ordner": [], "werkzeug": None}
+    schema = _schema(e, name)
+    argumente = _pflicht_ergaenzen(schema, {})
+    # eM Client: ``list_email_folders`` verlangt ``account_id``; die Konten liefert ``list_email_accounts``.
+    konto_feld = next((f for f in schema.get("required") or [] if f not in argumente and re.search(
+        r"(?i)account", f)), None)
+    try:
+        with fabrik(pfad, e) as s:
+            if konto_feld:
+                konten = _konten(s, e)
+                daten = []
+                for konto_id, konto_name in konten:
+                    for x in _liste_oder(_inhalt(s.aufrufen(name, argumente | {konto_feld: konto_id}))):
+                        if isinstance(x, dict):
+                            daten.append(x | ({"account": konto_name} if konto_name and "account" not in x else {}))
+            else:
+                daten = _inhalt(s.aufrufen(name, argumente))
+    except mcp.McpFehler as fehler:
+        # Die Ordnerliste ist nur eine Hilfe: Der Name des Ordners lässt sich auch von Hand eintragen.
+        return {"ordner": [], "werkzeug": name, "fehler": _fehler_text(fehler, name, argumente, _schema(e, name))}
+    ordner = []
+
+    def sammeln(liste: list, vorn: str = "", tiefe: int = 0) -> None:
+        for x in liste:
+            if not isinstance(x, dict) or tiefe > 6:
+                continue
+            kennung = _erste(x, ("id", "folder_id", "folderId", "uid", "path", "key"))
+            titel = _als_text(_erste(x, ("name", "display_name", "displayName", "title", "path")))
+            if kennung is not None and titel:
+                ordner.append({"id": str(kennung), "name": f"{vorn}{titel}",
+                               "konto": _als_text(_erste(x, ("account", "account_name", "accountName")))})
+            kinder = _erste(x, ("children", "subfolders", "folders", "child_folders"))
+            if isinstance(kinder, list):
+                sammeln(kinder, f"{vorn}{titel} / ", tiefe + 1)
+
+    sammeln(_liste(daten) if not isinstance(daten, list) else daten)
+    return {"ordner": ordner[:500], "werkzeug": name}
+
+
+def _liste_oder(daten: Any) -> list:
+    return daten if isinstance(daten, list) else _liste(daten)
+
+
+def _konten(s: mcp.Sitzung, e: MailEinstellungen) -> list[tuple[str, str]]:
+    """Die Konten des Postfachs (Kennung, Name) über ein lesendes Werkzeug wie ``list_email_accounts``."""
+    werkzeug = next((w["name"] for w in e.werkzeuge if "account" in _normal(w["name"])
+                     and set(_normal(w["name"]).split()) & {"list", "get"} and not gesperrt(w["name"], w)), None)
+    if werkzeug is None:
+        raise mcp.McpFehler("Das E-Mail-Programm nennt seine Konten nicht; die Ordnerliste braucht ein Konto.")
+    konten = []
+    for x in _liste_oder(_inhalt(s.aufrufen(werkzeug, _pflicht_ergaenzen(_schema(e, werkzeug), {})))):
+        if isinstance(x, dict) and (kennung := _erste(x, ("id", "account_id", "accountId", "uid", "key"))):
+            konten.append((str(kennung), _als_text(_erste(x, ("name", "display_name", "displayName", "email",
+                                                               "address", "email_address")))))
+    return konten
+
+
+def _ort_fuer(schema: dict, wahl: dict) -> dict | None:
+    """Suchbereich für den gewählten Ordner im Format des Werkzeugs; ``None``, wenn es keinen kennt."""
+    props = _eigenschaften(schema)
+    art = wahl.get("art") or POSTEINGANG
+    for name, d in props.items():
+        if name.lower() not in _ORT or not isinstance(d, dict) or d.get("type") != "object":
+            continue
+        innen = _eigenschaften(d)
+        if art == ORDNER and wahl.get("id"):
+            feld = next((f for f in innen if re.search(r"(?i)folder.?ids?$", f)), None)
+            if feld:
+                return {name: {feld: _passend(wahl["id"], innen[feld])}}
+        if art == POSTEINGANG:
+            feld = next((f for f in innen if re.search(r"(?i)special", f)), None)
+            if feld:
+                d_feld = innen[feld] if isinstance(innen[feld], dict) else {}
+                werte = d_feld.get("enum") or ((d_feld.get("items") or {}).get("enum") if isinstance(
+                    d_feld.get("items"), dict) else None) or []
+                inbox = next((w for w in werte if re.search(r"(?i)inbox|posteingang", str(w))), "INBOX")
+                return {name: {feld: _passend(inbox, d_feld)}}
+    for name, d in props.items():
+        if re.fullmatch(r"(?i)folder|mailbox|label|label_?ids?|folder_?id", name) and isinstance(d, dict):
+            wert = wahl.get("id") or wahl.get("name") if art == ORDNER else "INBOX"
+            return {name: _passend(wert, d)} if wert else None
+    return None
+
+
+def _im_ordner(roh: dict, wahl: dict) -> bool:
+    """Prüft am Treffer selbst, ob er im gewählten Ordner liegt, soweit der Treffer seinen Ordner nennt."""
+    ordner = _erste(roh, ("folder", "folder_name", "folderName", "mailbox", "folder_path", "folderPath"))
+    if ordner is None:
+        ordner = _erste(roh, ("folder_id", "folderId"))
+    if ordner is None:
+        return True
+    text = _als_text(ordner).casefold()
+    if (wahl.get("art") or POSTEINGANG) == POSTEINGANG:
+        return any(w in text for w in ("inbox", "posteingang", "eingang"))
+    return any(str(w).casefold() in (text, text.rsplit("/", 1)[-1].strip())
+               for w in (wahl.get("id"), wahl.get("name")) if w)
+
+
+def eingang(pfad: Path, wahl: dict | None = None, limit: int = 30,
+            fabrik: Callable[..., mcp.Sitzung] = verbinden) -> list[dict]:
+    """Die neuesten Nachrichten des gewählten Ordners (Kopfdaten und ``roh``), ohne Suchtext.
+
+    ``wahl`` = {"art": "posteingang"} oder {"art": "ordner", "id": …, "name": …}. Kennt das Werkzeug keinen
+    Ordner als Suchbereich, sucht advOrdo überall und behält die Treffer, die den gewählten Ordner nennen."""
+    wahl = wahl or {"art": POSTEINGANG}
+    e = _bereit(pfad)
+    name = _rolle(e, "suchen")
+    schema = _schema(e, name)
+    props = _eigenschaften(schema)
+    argumente: dict = {}
+    if g := next((f for f in _GRENZE if f in props), None):
+        argumente[g] = int(limit)
+    for f, d in props.items():
+        if f.lower() in ("sort_by", "sortby", "sort", "order_by", "orderby") and isinstance(d, dict) and \
+                isinstance(d.get("enum"), list):
+            neu = [w for w in d["enum"] if re.search(r"(?i)date|time|received", str(w)) and
+                   re.search(r"(?i)desc|newest|latest|neu", str(w))]
+            if neu:
+                argumente[f] = neu[0]
+    ort = _ort_fuer(schema, wahl)
+    mit_ort = _ort_ergaenzen(schema, _pflicht_ergaenzen(schema, argumente | (ort or {})))
+    with fabrik(pfad, e) as s:
+        try:
+            ergebnis = s.aufrufen(name, mit_ort)
+        except mcp.McpFehler:
+            if ort is None:
+                raise
+            # Den Ordner so nicht angenommen: überall suchen und am Treffer prüfen.
+            ort = None
+            ergebnis = s.aufrufen(name, _ort_ergaenzen(schema, _pflicht_ergaenzen(schema, dict(argumente))))
+        roh = _treffer_liste(_inhalt(ergebnis))[: max(1, int(limit)) * 2]
+        # Ohne Datum lässt sich „neu seit dem Einschalten“ nicht prüfen: Kopfdaten mit dem Lesewerkzeug holen.
+        if roh and any(kopf(r)["datum"] is None or (kopf(r)["betreff"] == "(ohne Betreff)" and not kopf(r)["von"])
+                       for r in roh):
+            roh = _kopfdaten_nachladen(s, e, roh)
+    if ort is None:
+        roh = [r for r in roh if _im_ordner(r, wahl)]
+    return [{"roh": r, "kennung": str(_erste(r, _ID) or "")} | kopf(r) for r in roh]
+
+
+def sitzung(pfad: Path, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> tuple[mcp.Sitzung, MailEinstellungen]:
+    """Eine Sitzung mit dem E-Mail-Programm für mehrere Abrufe (Posteingang)."""
+    e = _bereit(pfad)
+    return fabrik(pfad, e), e
+
+
 # --- Übernehmen ------------------------------------------------------------------------------------
 
 
@@ -814,6 +985,9 @@ def _bytes_aus(ergebnis: dict) -> bytes | None:
     return None
 
 
+anhang_name = _anhang_name  # öffentlich für den Posteingang
+
+
 def _dateiname(text: str, endung: str = "") -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]+', " ", text).strip(" .")[:120] or "E-Mail"
     return name + endung
@@ -837,6 +1011,25 @@ def nachricht_als_text(felder: dict, text: str, anhaenge: list[dict]) -> str:
     return "\n".join(zeilen)
 
 
+def nachricht_in_datei(s: mcp.Sitzung, e: MailEinstellungen, roh: dict, ordner: Path,
+                       mit_anhaengen: bool = True) -> tuple[Path, dict, list[dict]]:
+    """Liest eine Nachricht und schreibt sie als Markdown-Datei mit Kopf (Von, An, Datum) nach ``ordner``.
+
+    Liefert die Datei, die Felder der Nachricht und die Liste ihrer Anhänge (noch nicht geholt)."""
+    felder, text = _nachricht_lesen(s, e, roh)
+    if not text.strip():
+        namen = ", ".join(sorted(k for k in felder if not k.startswith("_")))
+        text = f"(Die Nachricht hat keinen lesbaren Text. Gelieferte Felder: {namen}.)"
+    anhaenge = _anhaenge(s, e, felder) if mit_anhaengen else []
+    k = kopf(felder)
+    datum = k["datum"] or ""
+    datei = ordner / _dateiname(f"E-Mail {datum[:10]} {k['betreff']}".strip(), ".md")
+    datei.write_text(nachricht_als_text(felder, text, anhaenge), encoding="utf-8", newline="\n")
+    if datum:
+        _zeitstempel(datei, datum)
+    return datei, felder, anhaenge
+
+
 def uebernehmen(pfad: Path, nachrichten: list[dict], importiere: Callable[..., dict], mit_anhaengen: bool = True,
                 melde: Callable[..., None] = lambda *a, **k: None, pruefe: Callable[[], None] = lambda: None,
                 fabrik: Callable[..., mcp.Sitzung] = verbinden) -> dict:
@@ -854,19 +1047,10 @@ def uebernehmen(pfad: Path, nachrichten: list[dict], importiere: Callable[..., d
             melde(f"Übernehme {i} von {len(nachrichten)}: {k['betreff']} …", i - 1, len(nachrichten))
             eintrag: dict = {"betreff": k["betreff"], "anhaenge": [], "uebersprungen": []}
             try:
-                felder, text = _nachricht_lesen(s, e, roh)
-                if not text.strip():
-                    namen = ", ".join(sorted(k for k in felder if not k.startswith("_")))
-                    text = f"(Die Nachricht hat keinen lesbaren Text. Gelieferte Felder: {namen}.)"
-                anhaenge = _anhaenge(s, e, felder) if mit_anhaengen else []
-                k = kopf(felder)
-                datum = k["datum"] or ""
                 ordner = Path(tmp) / f"m{i}"
                 ordner.mkdir()
-                datei = ordner / _dateiname(f"E-Mail {datum[:10]} {k['betreff']}".strip(), ".md")
-                datei.write_text(nachricht_als_text(felder, text, anhaenge), encoding="utf-8", newline="\n")
-                if datum:
-                    _zeitstempel(datei, datum)
+                datei, felder, anhaenge = nachricht_in_datei(s, e, roh, ordner, mit_anhaengen)
+                datum = kopf(felder)["datum"] or ""
                 r = importiere(datei, HERKUNFT)
                 eintrag |= {"dokument_id": r["dokument_id"], "neu": r["neu"]}
                 for a in anhaenge:
@@ -888,13 +1072,14 @@ def _zeitstempel(datei: Path, datum: str) -> None:
         pass
 
 
-def _anhang_holen(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, ordner: Path, datum: str,
-                  importiere: Callable[..., dict]) -> dict:
+def anhang_datei(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, ordner: Path,
+                 datum: str) -> tuple[Path | None, str | None]:
+    """Holt einen Anhang in eine Datei in ``ordner``; liefert (Datei, None) oder (None, Grund)."""
     name = _anhang_name(a)
     try:
         lesen.format_von(Path(name))
     except ValueError:
-        return {"name": name, "grund": "Format wird nicht eingelesen"}
+        return None, "Format wird nicht eingelesen"
     inhalt = None
     b64 = _erste(a, ("contentBase64", "content_base64", "base64", "data", "content"))
     if isinstance(b64, str):
@@ -916,11 +1101,20 @@ def _anhang_holen(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, o
             shutil.copyfile(weg, ziel)
             inhalt = ziel.read_bytes()
     if inhalt is None:
-        return {"name": name, "grund": "Inhalt nicht erhalten" if werkzeug else "Kein Werkzeug für Anhänge"}
+        return None, "Inhalt nicht erhalten" if werkzeug else "Kein Werkzeug für Anhänge"
     ziel = ordner / _dateiname(name)
     ziel.write_bytes(inhalt)
     if datum:
         _zeitstempel(ziel, datum)
+    return ziel, None
+
+
+def _anhang_holen(s: mcp.Sitzung, e: MailEinstellungen, felder: dict, a: dict, ordner: Path, datum: str,
+                  importiere: Callable[..., dict]) -> dict:
+    name = _anhang_name(a)
+    ziel, grund = anhang_datei(s, e, felder, a, ordner, datum)
+    if ziel is None:
+        return {"name": name, "grund": grund}
     try:
         r = importiere(ziel, HERKUNFT_ANHANG)
     except (ValueError, OSError, RuntimeError) as fehler:

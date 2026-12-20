@@ -70,6 +70,7 @@ from .ki import wissen as ki_wissen
 from .ki.analyse import Analyse
 from .ki.auftraege import Auftraege
 from .mailanbindung import anbindung as mail_anbindung
+from .posteingang import einrichten as posteingang_einrichten
 from .rechner import basiszins
 from .rechtsprechung import oldp, online, recherche, verzeichnis
 from .schriftstuecke import kostennote
@@ -109,6 +110,8 @@ class Kern:
         # E-Mail-Anbindung (MCP): gilt für das Gerät; in Tests mit einem Ersatzserver austauschbar.
         self.mail_datei = Path(db_pfad).parent / mail_anbindung.DATEINAME
         self.mail_fabrik = mail_anbindung.verbinden
+        # Posteingang: Texterkennung beim Eingang (in Tests ohne Tesseract abschaltbar).
+        self.posteingang_ocr: bool = True
         self.ki_fabrik = ki_anbieter.erzeuge_aktiv
         self.auftraege = Auftraege()
         self.basiszins_datei = Path(db_pfad).parent / "basiszins.json"
@@ -186,6 +189,8 @@ class Kern:
         # Markierungen und Kommentare an Dokumenten.
         anmerkungen.einrichten(self.akten)
         lesezeichen.einrichten(self.akten)
+        # Posteingang: Eingänge aus überwachten Ordnern und dem E-Mail-Programm, bis sie zugeordnet sind.
+        posteingang_einrichten(self.akten)
 
     def akten_dokumente(self, akte_id: int) -> list[dict]:
         liste = metadaten.mit_absender(self.akten, akte.dokumente(self.akten, akte_id))

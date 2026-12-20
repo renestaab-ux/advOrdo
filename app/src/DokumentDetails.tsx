@@ -14,6 +14,7 @@ import {
   tagsAusText,
   titelNachSchema,
   zeitpunkt,
+  ZUSTELLUNG_VERMERKE,
 } from "./kern";
 import Notizen from "./Notizen";
 import { useAuftrag } from "./useAuftrag";
@@ -25,6 +26,8 @@ interface Entwurf {
   /** "" = nicht angegeben, "eigene" oder die Nummer der Beteiligung als Text. */
   absender: string;
   datum: string;
+  zugestellt: string;
+  zugestelltVermerk: string;
   schlagworte: string[];
   beteiligte: number[];
 }
@@ -35,6 +38,8 @@ function ausMeta(m: DokumentMetadaten): Entwurf {
     art: m.art,
     absender: m.absender ? String(m.absender.wert) : "",
     datum: m.datum.wert ?? "",
+    zugestellt: m.zugestellt?.datum ?? "",
+    zugestelltVermerk: m.zugestellt?.vermerk ?? "",
     schlagworte: m.schlagworte.map((t) => t.name),
     beteiligte: m.beteiligte.map((b) => b.id),
   };
@@ -65,6 +70,8 @@ function aenderungen(meta: DokumentMetadaten, entwurf: Entwurf): Record<string, 
   // Wer das erkannte Datum wieder wählt, kehrt zur Erkennung zurück (auch nach einer neuen Fassung).
   const erkannt = meta.datum.erkannt?.datum;
   if (entwurf.datum !== bisher.datum) params.datum = erkannt && entwurf.datum === erkannt ? "" : entwurf.datum;
+  if (entwurf.zugestellt !== bisher.zugestellt || entwurf.zugestelltVermerk !== bisher.zugestelltVermerk)
+    params.zugestellt = { datum: entwurf.zugestellt, vermerk: entwurf.zugestelltVermerk };
   if (!gleicheListe(entwurf.schlagworte, bisher.schlagworte)) params.schlagworte = entwurf.schlagworte;
   if (!gleicheListe(entwurf.beteiligte, bisher.beteiligte)) params.beteiligte = entwurf.beteiligte;
   return Object.keys(params).length > 1 ? params : null;
@@ -194,6 +201,7 @@ const DokumentDetails = forwardRef<
     art: entwurf.art.trim() !== bisher.art,
     absender: entwurf.absender !== bisher.absender,
     datum: entwurf.datum !== bisher.datum,
+    zugestellt: entwurf.zugestellt !== bisher.zugestellt || entwurf.zugestelltVermerk !== bisher.zugestelltVermerk,
     schlagworte: !gleicheListe(entwurf.schlagworte, bisher.schlagworte),
     beteiligte: !gleicheListe(entwurf.beteiligte, bisher.beteiligte),
   };
@@ -396,6 +404,31 @@ const DokumentDetails = forwardRef<
               text="erkanntes Datum verwenden"
             />
           )}
+        </div>
+
+        <div className="feld">
+          <label htmlFor="meta-zugestellt">Zugestellt am</label>
+          <span className="meta-zustellung">
+            <input
+              id="meta-zugestellt"
+              type="date"
+              value={entwurf.zugestellt}
+              onChange={(e) => aendere({ zugestellt: e.target.value })}
+              className="meta-datum"
+            />
+            <select
+              aria-label="Woher stammt der Tag der Zustellung?"
+              value={entwurf.zugestelltVermerk}
+              disabled={!entwurf.zugestellt}
+              onChange={(e) => aendere({ zugestelltVermerk: e.target.value })}
+            >
+              <option value="">Quelle …</option>
+              {[...new Set([...ZUSTELLUNG_VERMERKE, entwurf.zugestelltVermerk].filter(Boolean))].map((v) => (
+                <option key={v}>{v}</option>
+              ))}
+            </select>
+          </span>
+          <span className="feld-hinweis">Steht auf dem Umschlag (Zustellung an die Partei) oder im beA (Empfangsbekenntnis).</span>
         </div>
 
         <div className="feld">

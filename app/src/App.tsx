@@ -10,6 +10,7 @@ import { useErinnerungen } from "./erinnerungen";
 import { useLaufenderTimer } from "./zeitTimer";
 import { arbeitsfensterOeffnen, useLaufendeTermine } from "./terminLaufend";
 import TimerHinweise from "./TimerHinweise";
+import { usePosteingangAbruf } from "./posteingangAbruf";
 import Hintergrund from "./Hintergrund";
 import { KiAn } from "./kiSchalter";
 import { ansagen, bereichAusTaste, useReiterTasten } from "./barrierefrei";
@@ -29,7 +30,7 @@ import {
 } from "./kern";
 import advordo from "./bilder/advordo-128.png";
 
-type Bereich = "start" | "eigene" | "toolbox" | "akten" | "kalender" | "beteiligte" | "suche" | "rechtsprechung" | "gesetze" | "einstellungen";
+type Bereich = "start" | "posteingang" | "eigene" | "toolbox" | "akten" | "kalender" | "beteiligte" | "suche" | "rechtsprechung" | "gesetze" | "einstellungen";
 
 // Die Bereiche werden erst beim ersten Öffnen geladen; die Startseite ist sofort da.
 const Akten = lazy(() => import("./Akten"));
@@ -38,6 +39,7 @@ const EigeneDaten = lazy(() => import("./EigeneDaten"));
 const Einstellungen = lazy(() => import("./Einstellungen"));
 const Gesetze = lazy(() => import("./Gesetze"));
 const Kalender = lazy(() => import("./Kalender"));
+const Posteingang = lazy(() => import("./Posteingang"));
 const Rechtsprechung = lazy(() => import("./Rechtsprechung"));
 const Suche = lazy(() => import("./Suche"));
 const Toolbox = lazy(() => import("./Toolbox"));
@@ -111,6 +113,8 @@ export default function App() {
   useErinnerungen(umgebungen ? umgebungen.aktiv : undefined);
   // Laufender Timer der Zeiterfassung: immer sichtbar in der Leiste, damit er nicht vergessen wird.
   const timer = useLaufenderTimer(umgebungen?.aktiv);
+  // Posteingang: überwachte Ordner und E-Mail-Ordner im eingestellten Abstand durchsehen.
+  usePosteingangAbruf(umgebungen?.aktiv);
   // Laufende Termine (Terminmodus im Arbeitsfenster): ebenso sichtbar; ein Klick holt das Arbeitsfenster nach vorn.
   const termine = useLaufendeTermine(umgebungen?.aktiv);
   // „Akte anlegen“ (Startbildschirm oder „+ Neue Akte“): eigene Seite für den Anlegeprozess.
@@ -225,8 +229,8 @@ export default function App() {
         {BEREICHE.map((b, i) => (
           <button
             key={b.id}
-            className={b.id === bereich ? "nav-eintrag aktiv" : "nav-eintrag"}
-            aria-current={b.id === bereich ? "page" : undefined}
+            className={b.id === bereich || (b.id === "start" && bereich === "posteingang") ? "nav-eintrag aktiv" : "nav-eintrag"}
+            aria-current={b.id === bereich || (b.id === "start" && bereich === "posteingang") ? "page" : undefined}
             aria-keyshortcuts={`Alt+${i + 1}`}
             onClick={() => bereichWaehlen(b.id)}
             title={`${b.titel} (Alt + ${i + 1})`}
@@ -349,6 +353,15 @@ export default function App() {
               umgebung={umgebung?.name ?? null}
               marke={marke}
               onNachrichten={() => zuEinstellungen("nachrichten")}
+              onPosteingang={() => setBereich("posteingang")}
+              onPosteingangEinrichten={() => zuEinstellungen("posteingang")}
+            />
+          )}
+          {bereich === "posteingang" && (
+            <Posteingang
+              onAkte={(id) => oeffneAkte(id)}
+              onEinstellungen={() => zuEinstellungen("posteingang")}
+              onZurueck={() => setBereich("start")}
             />
           )}
           {bereich === "toolbox" && <Toolbox />}

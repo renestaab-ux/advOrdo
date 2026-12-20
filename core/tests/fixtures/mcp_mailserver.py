@@ -49,6 +49,11 @@ WERKZEUGE = [
     {"name": "send_email", "description": "Send", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "delete_email", "description": "Delete", "inputSchema": {"type": "object", "properties": {}}},
     {"name": "list_contacts", "description": "Contacts", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_email_accounts", "description": "Accounts", "inputSchema": {"type": "object", "properties": {}}},
+    {"name": "list_email_folders", "description": "Folders (wie eM Client: Konto ist Pflicht)",
+     "inputSchema": {"type": "object", "properties": {
+         "account_id": {"type": "string"}, "parent_folder_id": {"type": ["string", "null"], "default": None},
+         "list_subfolders": {"type": "boolean", "default": True}}, "required": ["account_id"]}},
 ]
 
 MAILS = {
@@ -58,6 +63,10 @@ MAILS = {
            "body": "Sehr geehrte Damen und Herren,\n\ndie Klageerwiderung ist bis zum 15.01.2027 einzureichen.\r\n\r\nFolgenden Termin übernehmen:\r\nBesprechung am Freitag den 18.12.2026 um\r\n10 Uhr.\r\n",
            "attachments": [{"attachment_id": "a1", "name": "Verfuegung.txt"},
                            {"attachment_id": "a2", "name": "Bild.png"}]},
+    "m2": {"id": "m2", "folder": "Archiv", "subject": "Newsletter Dezember",
+           "from": {"name": "Verlag", "email": "info@verlag.example"},
+           "to": [{"email": "kanzlei@example.org"}], "date": "2026-12-02T08:00:00+01:00",
+           "body": "Neuigkeiten.", "attachments": []},
 }
 
 
@@ -105,7 +114,15 @@ for zeile in sys.stdin:
     elif m == "tools/call":
         a = p.get("arguments") or {}
         if p["name"] == "search_emails":
-            assert a["location"] == {} and "sort_by" not in a, a
+            assert set(a["location"]) <= {"special_folders", "folder_ids"} and "sort_by" not in a, a
+            if "query" not in a and "--suche-fehler" not in sys.argv:
+                # Posteingang: ohne Suchtext die Nachrichten des Ordners.
+                ordner = a["location"].get("special_folders") or a["location"].get("folder_ids") or []
+                weg = ("body", "attachments") + (("date",) if "--ohne-datum" in sys.argv else ())
+                treffer = [{k: v for k, v in x.items() if k not in weg} for x in MAILS.values()
+                           if not ordner or x["folder"].upper() in [str(o).upper() for o in ordner]]
+                senden({"jsonrpc": "2.0", "id": n["id"], "result": text({"messages": treffer})})
+                continue
             if not isinstance(a.get("query"), dict) or "--suche-fehler" in sys.argv:
                 senden({"jsonrpc": "2.0", "id": n["id"], "result": {
                     "isError": True, "content": [{"type": "text", "text": "An email search query must be a JSON object."}]}})
@@ -129,6 +146,14 @@ for zeile in sys.stdin:
             if not a.get("include_attachments"):
                 mail.pop("attachments")
             r = text({"emails": [mail]})
+        elif p["name"] == "list_email_accounts":
+            r = text({"accounts": [{"id": "k1", "name": "Kanzlei"}]})
+        elif p["name"] == "list_email_folders":
+            if a.get("account_id") != "k1":
+                r = {"isError": True, "content": [{"type": "text", "text": "An error occurred invoking 'list_email_folders'."}]}
+            else:
+                r = text({"folders": [{"id": "f1", "name": "Inbox", "children": [{"id": "f2", "name": "Eingang"}]},
+                                      {"id": "Archiv", "name": "Archiv"}]})
         elif p["name"] == "get_attachment" and "--nur-speichern" in sys.argv:
             r = text({"id": a["attachment_id"], "name": "Verfuegung.txt", "size": 70})
         elif p["name"] == "save_attachment_to_file":
