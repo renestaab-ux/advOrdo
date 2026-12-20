@@ -131,8 +131,24 @@ export interface PosteingangAbruf {
   neu: number;
   wartet: number;
   fehler: { quelle: string; text: string }[];
+  /** Was der E-Mail-Abruf gesehen hat (nur bei eingeschalteter E-Mail). */
+  email?: { gesehen: number; ohne_datum: number; neueste: string | null; seit: string | null } | null;
   zahlen: PosteingangZahlen;
   stand: string;
+}
+
+/** Erklärt „Nichts Neues“ beim E-Mail-Abruf: wie viele Nachrichten im Ordner lagen und ab wann gezählt wird. */
+export function emailStandText(r: PosteingangAbruf): string {
+  const m = r.email;
+  if (!m) return "";
+  const zeit = (iso: string) =>
+    iso.length === 10 ? iso.split("-").reverse().join(".") : new Date(iso).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" });
+  if (m.gesehen === 0) return " Im E-Mail-Ordner wurde keine Nachricht gefunden.";
+  const teile = [` Im E-Mail-Ordner ${m.gesehen === 1 ? "lag eine Nachricht" : `lagen ${m.gesehen} Nachrichten`}`];
+  if (m.neueste) teile.push(`, die neueste vom ${zeit(m.neueste)}`);
+  if (m.seit) teile.push(`; gezählt wird ab ${zeit(m.seit)}`);
+  if (m.ohne_datum) teile.push(`; ${m.ohne_datum} ohne erkennbares Datum`);
+  return teile.join("") + ".";
 }
 
 export interface PosteingangZuordnung {

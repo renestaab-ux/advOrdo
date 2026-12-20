@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { open } from "@tauri-apps/plugin-dialog";
-import { MailStand, PosteingangEinstellungen as Stand, PosteingangOrdner, kern } from "./kern";
+import { MailStand, PosteingangEinstellungen as Stand, PosteingangOrdner, emailStandText, kern } from "./kern";
 import { posteingangAbrufen } from "./posteingangAbruf";
 
 const INTERVALLE = [
@@ -72,7 +72,7 @@ export default function PosteingangEinstellungen({ onEmail }: { onEmail: () => v
     const r = await posteingangAbrufen();
     if (r) {
       setMeldung(
-        (r.neu ? `${r.neu === 1 ? "Ein neuer Eingang" : `${r.neu} neue Eingänge`}.` : "Nichts Neues.") +
+        (r.neu ? `${r.neu === 1 ? "Ein neuer Eingang" : `${r.neu} neue Eingänge`}.` : `Nichts Neues.${emailStandText(r)}`) +
           (r.fehler.length ? ` Nicht abgerufen: ${r.fehler.map((f) => `${f.quelle} (${f.text})`).join("; ")}` : ""),
       );
     }

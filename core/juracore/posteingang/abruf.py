@@ -109,6 +109,8 @@ def _nach(datum: str | None, seit: str | None) -> bool:
         return True
     if not datum:
         return False
+    if len(datum) == 10:  # nur der Tag bekannt: am Tag des Einschaltens zählt die Nachricht mit
+        return datum >= seit[:10]
     try:
         a, b = datetime.fromisoformat(datum), datetime.fromisoformat(seit)
         if (a.tzinfo is None) != (b.tzinfo is None):
@@ -128,7 +130,9 @@ def email_abrufen(con: sqlite3.Connection, ablage: Path, mail_datei: Path, einst
     herkunft = wahl.get("name") if wahl.get("art") == anbindung.ORDNER else "Posteingang"
     neue = [t for t in treffer if t["kennung"] and _nach(t["datum"], einstellung.get("seit"))
             and not speicher.bekannt(con, f"mail:{t['kennung']}")]
-    ergebnis: dict = {"neu": [], "fehler": []}
+    ohne_datum = sum(1 for t in treffer if not t["datum"])
+    ergebnis: dict = {"neu": [], "fehler": [], "gesehen": len(treffer), "ohne_datum": ohne_datum,
+                      "neueste": max((t["datum"] for t in treffer if t["datum"]), default=None)}
     if not neue:
         return ergebnis
     s, e = anbindung.sitzung(mail_datei, fabrik)
@@ -169,14 +173,17 @@ def abrufen(con: sqlite3.Connection, ablage: Path, mail_datei: Path,
     e = speicher.einstellungen(con)
     r = ordner_abrufen(con, ablage, e["ordner"], jetzt, melde, pruefe, ocr)
     neu, fehler = list(r["neu"]), list(r["fehler"])
+    email = None
     if e["email"].get("aktiv"):
         try:
             m = email_abrufen(con, ablage, mail_datei, e["email"], fabrik, melde, pruefe, ocr)
             neu += m["neu"]
             fehler += m["fehler"]
+            email = {"gesehen": m["gesehen"], "ohne_datum": m["ohne_datum"], "neueste": m["neueste"],
+                     "seit": e["email"].get("seit")}
         except (mcp.McpFehler, ValueError, OSError) as f:
             fehler.append({"quelle": "E-Mail", "text": str(f)})
-    return {"neu": len(neu), "wartet": r["wartet"], "fehler": fehler, "zahlen": speicher.zahlen(con),
+    return {"neu": len(neu), "wartet": r["wartet"], "fehler": fehler, "email": email, "zahlen": speicher.zahlen(con),
             "stand": datetime.now().astimezone().isoformat(timespec="seconds")}
 
 

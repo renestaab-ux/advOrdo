@@ -316,3 +316,22 @@ def test_zustellung_von_hand(kern, tmp_path):
     # In den Details änderbar und löschbar.
     meta = aufruf(kern, "akten.metadaten_speichern", dokument_id=dok["id"], zugestellt={"datum": ""})
     assert meta["zugestellt"] == {"datum": None, "vermerk": ""}
+
+
+def test_email_ordnerliste_mit_konto_und_treffer_ohne_datum(kern):
+    """eM Client: list_email_folders braucht account_id; Suchtreffer ohne Datum werden nachgeladen."""
+    aufruf(kern, "mail.einstellungen_setzen", aktiv=True, art="stdio", befehl=sys.executable,
+           argumente=[str(SERVER), "--mcp-secret", "GEHEIM", "--ohne-datum"], geheimnis="GEHEIM")
+    aufruf(kern, "mail.pruefen")
+    r = aufruf(kern, "posteingang.mail_ordner")
+    assert [(o["id"], o["name"], o["konto"]) for o in r["ordner"]] == [
+        ("f1", "Inbox", "Kanzlei"), ("f2", "Inbox / Eingang", ""), ("Archiv", "Archiv", "Kanzlei")]
+    aufruf(kern, "posteingang.einstellungen_setzen", email={"aktiv": True, "seit": "2026-12-01T09:00+01:00"})
+    r = abrufen(kern)
+    assert r["neu"] == 1 and r["email"]["gesehen"] == 1 and r["email"]["ohne_datum"] == 0
+
+
+def test_email_nur_mit_tag_zaehlt_am_tag_des_einschaltens():
+    from juracore.posteingang.abruf import _nach
+    assert _nach("2026-12-20", "2026-12-20T19:30+01:00")
+    assert not _nach("2026-12-19", "2026-12-20T19:30+01:00")

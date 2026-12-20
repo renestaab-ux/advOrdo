@@ -20,6 +20,7 @@ import {
   kern,
   mailDatum,
   zeitpunkt,
+  emailStandText,
 } from "./kern";
 import { posteingangAbrufen, posteingangZahlen, usePosteingangStand } from "./posteingangAbruf";
 
@@ -85,7 +86,7 @@ export default function Posteingang({
   async function jetztAbrufen() {
     setFehler(null);
     const r = await posteingangAbrufen();
-    if (r) setMeldung({ text: r.neu ? `${r.neu === 1 ? "Ein neuer Eingang" : `${r.neu} neue Eingänge`}.` : "Nichts Neues." });
+    if (r) setMeldung({ text: r.neu ? `${r.neu === 1 ? "Ein neuer Eingang" : `${r.neu} neue Eingänge`}.` : `Nichts Neues.${emailStandText(r)}` });
   }
 
   async function erledigt(text: string, akteId?: number) {

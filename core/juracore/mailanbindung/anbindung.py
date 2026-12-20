@@ -409,8 +409,11 @@ def _datum_iso(wert: Any) -> str | None:
         return parsedate_to_datetime(text).astimezone().isoformat(timespec="minutes")
     except (TypeError, ValueError, IndexError):
         pass
-    if m := re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})", text):
+    if m := re.search(r"(\d{1,2})\.(\d{1,2})\.(\d{4})(?:,?\s+(\d{1,2}):(\d{2}))?", text):
         try:
+            if m[4]:
+                return datetime(int(m[3]), int(m[2]), int(m[1]), int(m[4]), int(m[5])).astimezone().isoformat(
+                    timespec="minutes")
             return datetime(int(m[3]), int(m[2]), int(m[1])).date().isoformat()
         except ValueError:
             return None
@@ -749,10 +752,22 @@ def ordner_liste(pfad: Path, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> 
     name = _ordner_werkzeug(e)
     if name is None:
         return {"ordner": [], "werkzeug": None}
-    argumente = _pflicht_ergaenzen(_schema(e, name), {})
+    schema = _schema(e, name)
+    argumente = _pflicht_ergaenzen(schema, {})
+    # eM Client: ``list_email_folders`` verlangt ``account_id``; die Konten liefert ``list_email_accounts``.
+    konto_feld = next((f for f in schema.get("required") or [] if f not in argumente and re.search(
+        r"(?i)account", f)), None)
     try:
         with fabrik(pfad, e) as s:
-            daten = _inhalt(s.aufrufen(name, argumente))
+            if konto_feld:
+                konten = _konten(s, e)
+                daten = []
+                for konto_id, konto_name in konten:
+                    for x in _liste_oder(_inhalt(s.aufrufen(name, argumente | {konto_feld: konto_id}))):
+                        if isinstance(x, dict):
+                            daten.append(x | ({"account": konto_name} if konto_name and "account" not in x else {}))
+            else:
+                daten = _inhalt(s.aufrufen(name, argumente))
     except mcp.McpFehler as fehler:
         # Die Ordnerliste ist nur eine Hilfe: Der Name des Ordners lässt sich auch von Hand eintragen.
         return {"ordner": [], "werkzeug": name, "fehler": _fehler_text(fehler, name, argumente, _schema(e, name))}
@@ -773,6 +788,24 @@ def ordner_liste(pfad: Path, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> 
 
     sammeln(_liste(daten) if not isinstance(daten, list) else daten)
     return {"ordner": ordner[:500], "werkzeug": name}
+
+
+def _liste_oder(daten: Any) -> list:
+    return daten if isinstance(daten, list) else _liste(daten)
+
+
+def _konten(s: mcp.Sitzung, e: MailEinstellungen) -> list[tuple[str, str]]:
+    """Die Konten des Postfachs (Kennung, Name) über ein lesendes Werkzeug wie ``list_email_accounts``."""
+    werkzeug = next((w["name"] for w in e.werkzeuge if "account" in _normal(w["name"])
+                     and set(_normal(w["name"]).split()) & {"list", "get"} and not gesperrt(w["name"], w)), None)
+    if werkzeug is None:
+        raise mcp.McpFehler("Das E-Mail-Programm nennt seine Konten nicht; die Ordnerliste braucht ein Konto.")
+    konten = []
+    for x in _liste_oder(_inhalt(s.aufrufen(werkzeug, _pflicht_ergaenzen(_schema(e, werkzeug), {})))):
+        if isinstance(x, dict) and (kennung := _erste(x, ("id", "account_id", "accountId", "uid", "key"))):
+            konten.append((str(kennung), _als_text(_erste(x, ("name", "display_name", "displayName", "email",
+                                                               "address", "email_address")))))
+    return konten
 
 
 def _ort_fuer(schema: dict, wahl: dict) -> dict | None:
@@ -849,7 +882,9 @@ def eingang(pfad: Path, wahl: dict | None = None, limit: int = 30,
             ort = None
             ergebnis = s.aufrufen(name, _ort_ergaenzen(schema, _pflicht_ergaenzen(schema, dict(argumente))))
         roh = _treffer_liste(_inhalt(ergebnis))[: max(1, int(limit)) * 2]
-        if roh and all(kopf(r)["betreff"] == "(ohne Betreff)" and not kopf(r)["von"] for r in roh):
+        # Ohne Datum lässt sich „neu seit dem Einschalten“ nicht prüfen: Kopfdaten mit dem Lesewerkzeug holen.
+        if roh and any(kopf(r)["datum"] is None or (kopf(r)["betreff"] == "(ohne Betreff)" and not kopf(r)["von"])
+                       for r in roh):
             roh = _kopfdaten_nachladen(s, e, roh)
     if ort is None:
         roh = [r for r in roh if _im_ordner(r, wahl)]
