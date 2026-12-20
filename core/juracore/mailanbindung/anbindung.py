@@ -749,8 +749,13 @@ def ordner_liste(pfad: Path, fabrik: Callable[..., mcp.Sitzung] = verbinden) -> 
     name = _ordner_werkzeug(e)
     if name is None:
         return {"ordner": [], "werkzeug": None}
-    with fabrik(pfad, e) as s:
-        daten = _inhalt(s.aufrufen(name, _pflicht_ergaenzen(_schema(e, name), {})))
+    argumente = _pflicht_ergaenzen(_schema(e, name), {})
+    try:
+        with fabrik(pfad, e) as s:
+            daten = _inhalt(s.aufrufen(name, argumente))
+    except mcp.McpFehler as fehler:
+        # Die Ordnerliste ist nur eine Hilfe: Der Name des Ordners lässt sich auch von Hand eintragen.
+        return {"ordner": [], "werkzeug": name, "fehler": _fehler_text(fehler, name, argumente, _schema(e, name))}
     ordner = []
 
     def sammeln(liste: list, vorn: str = "", tiefe: int = 0) -> None:

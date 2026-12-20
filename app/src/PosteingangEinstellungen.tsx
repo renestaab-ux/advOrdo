@@ -55,11 +55,14 @@ export default function PosteingangEinstellungen({ onEmail }: { onEmail: () => v
   async function ordnerLaden() {
     setFehler(null);
     try {
-      const r = await kern<{ ordner: { id: string; name: string; konto: string }[]; werkzeug: string | null }>(
-        "posteingang.mail_ordner",
-      );
+      const r = await kern<{
+        ordner: { id: string; name: string; konto: string }[];
+        werkzeug: string | null;
+        fehler?: string;
+      }>("posteingang.mail_ordner");
       setMailOrdner(r.ordner);
-      if (!r.werkzeug) setMeldung("Das E-Mail-Programm bietet keine Ordnerliste an; bitte den Namen des Ordners eintragen.");
+      if (r.fehler) setMeldung(`Die Ordnerliste ließ sich nicht abrufen; bitte den Namen des Ordners eintragen. (${r.fehler})`);
+      else if (!r.werkzeug) setMeldung("Das E-Mail-Programm bietet keine Ordnerliste an; bitte den Namen des Ordners eintragen.");
     } catch (e) {
       setFehler(String(e));
     }
